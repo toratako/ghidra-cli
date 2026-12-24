@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 use tracing::info;
 
@@ -120,22 +120,8 @@ fn execute_bootstrap(
     timeout: Option<Duration>,
 ) -> Result<Value> {
     let executable = std::path::PathBuf::from(cmd.get_program());
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0000_0200);
-    }
     info!("Ghidra bootstrap command: {:?}", cmd);
-    let mut child = cmd
-        .spawn()
+    let mut child = startup::spawn_process_tree(cmd)
         .map_err(|e| crate::error::path_io("import.launch", &executable, e))?;
     fn drain(stream: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<String> {
         std::thread::spawn(move || {

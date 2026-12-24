@@ -11,7 +11,7 @@ use anyhow::{Context, Result};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 use tracing::{debug, info};
 
@@ -77,32 +77,9 @@ pub fn start_bridge(
 
     let mut cmd = headless_command(installation, &arguments, java_home_override)?;
     let executable = std::path::PathBuf::from(cmd.get_program());
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    // Spawn the JVM tree in its own process group so the whole tree (the
-    // analyzeHeadless wrapper AND the java grandchild) is killable as a unit.
-    // Without this, killing only the direct child leaves an orphaned JVM that
-    // holds the stdout/stderr pipes open — which previously hung the CLI.
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        // New group whose id equals the child (wrapper) pid — the group leader.
-        cmd.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        cmd.creation_flags(CREATE_NEW_PROCESS_GROUP);
-    }
-
     info!("Ghidra command: {:?}", cmd);
 
-    // Spawn the process
-    let mut child = cmd
-        .spawn()
+    let mut child = spawn_process_tree(&mut cmd)
         .map_err(|e| crate::error::path_io("bridge.launch", &executable, e))?;
     info!("Ghidra process started with PID: {:?}", child.id());
 
@@ -422,14 +399,35 @@ fn poll_until_ready_with_clock(
     }
 }
 
+/// Spawn with captured output in a new process group, so [`kill_process_tree`]
+/// can end the launcher wrapper and its Java child as a unit. Killing only the
+/// wrapper would leave an orphaned JVM holding the output pipes open.
+pub(super) fn spawn_process_tree(cmd: &mut Command) -> std::io::Result<Child> {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // The child leads the group, so its pid is also the group id.
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        cmd.creation_flags(CREATE_NEW_PROCESS_GROUP);
+    }
+    cmd.spawn()
+}
+
 /// Kill an entire spawned process tree (group), then reap the direct child.
 ///
 /// Safe to call whether or not the process is still alive. On unix this relies
-/// on the child having been spawned with `process_group(0)` (the child is the
-/// group leader, so its pid is the group id). On windows `taskkill /T` walks
-/// the tree. After this returns, the child's stdio pipes are closed, so any
-/// reader threads can be joined without blocking.
-pub(super) fn kill_process_tree(child: &mut std::process::Child) {
+/// on [`spawn_process_tree`] making the child the group leader. On windows
+/// `taskkill /T` walks the tree. After this returns, the child's stdio pipes are
+/// closed, so any reader threads can be joined without blocking.
+pub(super) fn kill_process_tree(child: &mut Child) {
     #[cfg(unix)]
     {
         let pgid = child.id() as i32;
@@ -451,7 +449,7 @@ pub(super) fn kill_process_tree(child: &mut std::process::Child) {
     }
     #[cfg(windows)]
     {
-        let _ = std::process::Command::new("taskkill")
+        let _ = Command::new("taskkill")
             .args(["/PID", &child.id().to_string(), "/T", "/F"])
             .output();
     }
