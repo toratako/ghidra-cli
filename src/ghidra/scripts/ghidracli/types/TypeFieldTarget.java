@@ -20,17 +20,7 @@ public final class TypeFieldTarget {
       throw new IllegalArgumentException("Type is not a struct or union: " + target.getPathName());
     }
     Composite type = (Composite) target;
-    String selector = null;
-    for (String key : new String[] {"field", "offset", "ordinal"}) {
-      if (args == null || !args.has(key) || args.get(key).isJsonNull()) continue;
-      if (selector != null) {
-        throw new IllegalArgumentException("Exactly one of field, offset, or ordinal is required");
-      }
-      selector = key;
-    }
-    if (selector == null) {
-      throw new IllegalArgumentException("Exactly one of field, offset, or ordinal is required");
-    }
+    String selector = TypeFields.selector(args);
     if (selector.equals("offset") && type instanceof Union) {
       throw new IllegalArgumentException("Union members require --field or --ordinal");
     }

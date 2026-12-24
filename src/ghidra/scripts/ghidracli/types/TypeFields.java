@@ -14,7 +14,7 @@ import java.util.Objects;
 final class TypeFields {
   private TypeFields() {}
 
-  private static String selector(JsonObject args) {
+  static String selector(JsonObject args) {
     String selected = null;
     for (String key : new String[] {"offset", "ordinal", "field"}) {
       if (args == null || !args.has(key) || args.get(key).isJsonNull()) continue;
