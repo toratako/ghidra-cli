@@ -68,8 +68,7 @@ connecting to the server; external resources are not followed.
 Filesystem links at or inside `.rep` are rejected: linking only the database
 directory does not alias Ghidra's sibling project lock. Use the real project base
 path; aliases of the containing directory still work.
-Link API reflection preserves compilation on older Ghidra versions and reports
-incomplete inspection instead of asserting an absence of dependencies.
+Read project link targets from `DomainFile.getLinkInfo()` without opening them.
 
 Archive publication uses a sibling hard link for atomic no-clobber creation;
 filesystems without hard links fail. Restore validates entry names, namespace
@@ -389,8 +388,8 @@ the capped serialized output. Field tokens supply their registered containing
 type and native component identity; direct partial HighSymbols supply storage
 offsets. Pointer def/use establishes memory reads and writes; address-taking
 does not imply a callee's effects. Union and bitfield storage overlap alone
-cannot establish a component identity. Newer native bitfield tokens are accessed
-reflectively to keep older supported Ghidra installations loadable.
+cannot establish a component identity. Use `ClangBitFieldToken.getComponent()`
+to distinguish neighboring bitfields.
 See [query execution](../../../query/README.md) for search completeness and limits.
 
 `FunctionReturnType` decompiles internal `DEFAULT` signatures before a return edit
@@ -838,11 +837,8 @@ iteration and have no hidden scan cap; see
 [query planning](../../../query/README.md) for fetch limits.
 
 `find_bytes_regex` uses Ghidra's `RegExByteMatcher` and `MemorySearcher` over
-loaded, initialized memory. `SearchCommands` resolves those optional classes
-through Ghidra's application class loader on demand, so installations without
-the API can still compile/start the bridge and run other commands. Reflection
-also tolerates the transition from non-generic to generic search classes.
-Keep Java regex syntax errors from reflective calls readable. Native
+loaded, initialized memory. Its `ProgramByteSource` routes reads through
+`MemoryReads` to handle mapped blocks and check cancellation. Native
 `MemoryMatch` rejects zero-byte matches; surface this as an error, never silently
 skip them. Check the session monitor before and after the native search and
 while serializing hits: native cancellation can otherwise look like successful

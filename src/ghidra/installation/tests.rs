@@ -149,13 +149,38 @@ fn jar_selection_rejects_plus_in_canonical_path_only() {
 }
 
 #[test]
+fn unsupported_runtime_is_rejected_before_bridge_compilation() {
+    let temp = tempfile::tempdir().unwrap();
+    let directory = distribution(temp.path(), Platform::native(), "12.0.4");
+    let archive = standalone_jar(
+        &temp.path().join("ghidra.jar"),
+        "Main-Class: ghidra.JarRun\n\n",
+        "application.version=12.0.4\n",
+        None,
+    );
+    for (path, kind) in [
+        (&directory, InstallationKind::Directory),
+        (&archive, InstallationKind::Jar),
+    ] {
+        let error = inspect(path, kind).unwrap_err().to_string();
+        assert!(
+            error.contains("12.0.4") && error.contains("12.1"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn metadata_requires_version_and_preserves_java_requirement_fallback() {
     let temp = tempfile::tempdir().unwrap();
     let directory = distribution(&temp.path().join("directory"), Platform::native(), "12.1");
-    for properties in [
-        "application.version=12.1.4\n",
-        "application.version=12.1.4\napplication.java.min=invalid\n",
-        "application.java.min=21\n",
+    for (properties, expected) in [
+        ("application.version=12.1.4\n", Some(21)),
+        (
+            "application.version=12.2\napplication.java.min=invalid\n",
+            Some(25),
+        ),
+        ("application.java.min=21\n", None),
     ] {
         fs::write(directory.join("Ghidra/application.properties"), properties).unwrap();
         let archive = standalone_jar(
@@ -169,8 +194,8 @@ fn metadata_requires_version_and_preserves_java_requirement_fallback() {
             (&archive, InstallationKind::Jar),
         ] {
             let selected = inspect(path, kind);
-            if properties.starts_with("application.version=") {
-                assert_eq!(selected.unwrap().min_java, DEFAULT_MIN_JAVA);
+            if let Some(expected) = expected {
+                assert_eq!(selected.unwrap().min_java, expected);
             } else {
                 assert!(selected
                     .unwrap_err()
@@ -374,7 +399,7 @@ fn link_file(target: &Path, link: &Path) {
 fn explicit_selection_precedes_path_and_packages() {
     let temp = tempfile::tempdir().unwrap();
     let platform = Platform::native();
-    let environment = distribution(&temp.path().join("environment"), platform, "11.4");
+    let environment = distribution(&temp.path().join("environment"), platform, "12.1.4");
     let config = distribution(&temp.path().join("config"), platform, "12.1");
     let path = distribution(&temp.path().join("path"), platform, "12.2");
     let package = distribution(&temp.path().join("package"), platform, "13.0");
@@ -431,23 +456,25 @@ fn invalid_explicit_paths_never_fall_back_and_retain_io_details() {
 fn path_order_skips_broken_candidates_and_keeps_selected_version() {
     let temp = tempfile::tempdir().unwrap();
     let platform = Platform::native();
+    let unsupported = distribution(&temp.path().join("unsupported"), platform, "11.4");
     let bad = temp.path().join("broken/support");
     fs::create_dir_all(&bad).unwrap();
     fs::write(bad.join(platform.launcher()), "incomplete").unwrap();
-    let old = distribution(&temp.path().join("old"), platform, "11.4");
-    let new = distribution(&temp.path().join("new"), platform, "12.1");
+    let old = distribution(&temp.path().join("old"), platform, "12.1");
+    let new = distribution(&temp.path().join("new"), platform, "12.2");
     let mut options = inputs();
     options.path = std::env::join_paths([
         PathBuf::new(),
         PathBuf::from("relative"),
         bad,
+        unsupported.join("support"),
         old.join("support"),
         new.join("support"),
     ])
     .unwrap();
     let selected = resolve_inputs(options).unwrap();
     assert_eq!(selected.path, old);
-    assert_eq!(selected.version, "11.4");
+    assert_eq!(selected.version, "12.1");
     assert!(selected.source.starts_with("PATH "));
 }
 
@@ -455,8 +482,8 @@ fn path_order_skips_broken_candidates_and_keeps_selected_version() {
 fn package_candidates_are_validated_and_reported_without_version_selection() {
     let temp = tempfile::tempdir().unwrap();
     let platform = Platform::native();
-    let old = distribution(&temp.path().join("old"), platform, "11.9");
-    let new = distribution(&temp.path().join("new"), platform, "12.1");
+    let old = distribution(&temp.path().join("old"), platform, "12.1.4");
+    let new = distribution(&temp.path().join("new"), platform, "12.2");
     let mut options = inputs();
     options.roots = vec![
         SearchRoot::exact(temp.path().join("broken"), "broken"),
@@ -471,7 +498,9 @@ fn package_candidates_are_validated_and_reported_without_version_selection() {
     assert_eq!(e.candidates.len(), 2);
     assert_eq!(e.checked.len(), 1);
     let message = e.to_string();
-    assert!(message.contains("11.9") && message.contains("12.1") && message.contains("config set"));
+    assert!(
+        message.contains("12.1.4") && message.contains("12.2") && message.contains("config set")
+    );
 }
 
 #[test]
@@ -479,7 +508,7 @@ fn path_links_deduplicate_and_conflicts_in_one_directory_are_ambiguous() {
     let temp = tempfile::tempdir().unwrap();
     let platform = Platform::native();
     let first = distribution(&temp.path().join("first"), platform, "12.1");
-    let second = distribution(&temp.path().join("second"), platform, "11.4");
+    let second = distribution(&temp.path().join("second"), platform, "12.2");
     let bin = temp.path().join("bin");
     fs::create_dir(&bin).unwrap();
     let names = platform.commands();
@@ -610,7 +639,7 @@ fn macports_versions_are_ambiguous_and_not_recursively_searched() {
     })
     .unwrap_err();
     assert_eq!(status(&error), "not_found");
-    distribution(&base.join("ghidra-11.4"), Platform::Mac, "11.4");
+    distribution(&base.join("ghidra-12.2"), Platform::Mac, "12.2");
     distribution(&base.join("ghidra-12.1"), Platform::Mac, "12.1");
     let mut root = package_roots(Platform::Mac, None, None).remove(0);
     root.path = base;
@@ -775,9 +804,9 @@ fn custom_homebrew_prefix_uses_opt_link_and_deduplicates_aliases() {
     let keg = prefix.join("Cellar/ghidra/12.1");
     let installed = distribution(&keg.join("libexec"), Platform::native(), "12.1");
     distribution(
-        &prefix.join("Cellar/ghidra/11.4/libexec"),
+        &prefix.join("Cellar/ghidra/12.2/libexec"),
         Platform::native(),
-        "11.4",
+        "12.2",
     );
     fs::create_dir_all(prefix.join("opt")).unwrap();
     std::os::unix::fs::symlink(&keg, prefix.join("opt/ghidra")).unwrap();

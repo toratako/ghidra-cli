@@ -6,6 +6,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import java.io.IOException;
@@ -16,12 +17,10 @@ public final class JsonProtocol {
   private JsonProtocol() {}
 
   /** Reject ambiguous or non-JSON requests before selecting a Program or control. */
-  @SuppressWarnings("deprecation") // Ghidra 11 includes Gson predating Strictness.
   public static JsonObject parseRequest(String line) {
-    validateRequestTokens(line);
     try (JsonReader reader = new JsonReader(new StringReader(line))) {
       // JsonParser.parseReader changes this setting, so consume tokens directly.
-      reader.setLenient(false);
+      reader.setStrictness(Strictness.STRICT);
       JsonElement request = readRequestValue(reader);
       if (!request.isJsonObject() || reader.peek() != JsonToken.END_DOCUMENT) {
         throw new IllegalArgumentException("Request must be one JSON object");
@@ -80,36 +79,6 @@ public final class JsonProtocol {
         continue;
       }
       throw new IllegalArgumentException("Unpaired surrogate in request JSON string");
-    }
-  }
-
-  /** Older Gson's non-lenient mode still accepts these non-JSON spellings. */
-  private static void validateRequestTokens(String line) {
-    boolean quoted = false;
-    for (int i = 0; i < line.length(); i++) {
-      char ch = line.charAt(i);
-      if (quoted) {
-        if (ch == '"') {
-          quoted = false;
-        } else if (ch == '\\') {
-          if (++i == line.length() || "\"\\/bfnrtu".indexOf(line.charAt(i)) < 0) {
-            throw new IllegalArgumentException("Invalid request JSON string escape");
-          }
-        } else if (ch < 0x20) {
-          throw new IllegalArgumentException("Unescaped control character in request JSON string");
-        }
-      } else if (ch == '"') {
-        quoted = true;
-      } else if ("tTfFnN".indexOf(ch) >= 0) {
-        String literal =
-            ch == 't' || ch == 'T' ? "true" : ch == 'f' || ch == 'F' ? "false" : "null";
-        if (line.regionMatches(true, i, literal, 0, literal.length())) {
-          if (!line.startsWith(literal, i)) {
-            throw new IllegalArgumentException("Invalid request JSON literal");
-          }
-          i += literal.length() - 1;
-        }
-      }
     }
   }
 

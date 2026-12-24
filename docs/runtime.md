@@ -2,20 +2,19 @@
 
 ## Installation
 
-Install Ghidra 11+ separately through your package manager or extract an
+Install Ghidra 12.1 or newer through your package manager or extract an
 [official release](https://github.com/NationalSecurityAgency/ghidra/releases),
 then follow [the CLI install steps](../README.md#install).
-A full JDK is required (`javac` and
-`jdk.compiler`, not a JRE); Ghidra 12.2 requires JDK 25, 12.0 and 12.1 require
-JDK 21, and older releases accept JDK 17. The CLI selects a suitable JDK automatically; `--java-home` overrides it.
+Use a full JDK with `javac` and `jdk.compiler`. Ghidra 12.2 requires JDK 25
+or newer. Ghidra 12.1 requires JDK 21 or newer. The CLI selects a suitable JDK
+automatically unless you specify `--java-home`.
+
 On macOS, build Ghidra's native components after extracting a release; the
 archive does not include the macOS decompiler. Follow Ghidra's
-[native build instructions](https://github.com/NationalSecurityAgency/ghidra/blob/Ghidra_12.1.3_build/GhidraDocs/GettingStarted.md#building-native-components)
+[native build instructions](https://github.com/NationalSecurityAgency/ghidra/blob/Ghidra_12.2_build/GhidraDocs/GettingStarted.md#building-native-components)
 (`./gradlew buildNatives` in the installation's `support/gradle` directory).
 CI builds these tools before caching its macOS installation.
-`find bytes --regex` requires Ghidra's native `memsearch` API, introduced in
-Ghidra 11.2. Installations without it report an error for that command; other
-commands remain available.
+
 `ghidra-cli doctor` checks the installation, compiles the embedded Java bundle,
 probes storage with temporary create/write/rename/delete operations, and tests
 loopback TCP bind/connect. It reports resolved paths and their configuration
@@ -310,8 +309,8 @@ retaining the classification.
 
 Linux/WSL may need X11 libraries even headless because initialization loads AWT.
 For `libXtst.so.6` errors, install `libxtst` (Arch), `libxtst6` (Debian/Ubuntu), or
-`libXtst` (Fedora/RHEL). On Arch/Debian, JDK 21 packages are `jdk21-openjdk` and
-`openjdk-21-jdk`, respectively. WSL2 is preferable for compatibility.
+`libXtst` (Fedora/RHEL). For Ghidra 12.2, install `jdk25-openjdk` on Arch or
+`openjdk-25-jdk` on Debian where available. WSL2 is preferable for compatibility.
 
 On Linux, discovery files are `~/.local/share/ghidra-cli/bridge-{md5}.port` and
 `.pid`, keyed by the canonical `.rep` directory. Liveness requires a valid port,

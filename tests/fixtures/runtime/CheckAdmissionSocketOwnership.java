@@ -67,8 +67,7 @@ public class CheckAdmissionSocketOwnership extends GhidraScript {
                     failure.set(error);
                     failed.countDown();
                   });
-          // Ghidra 11's Gson permits enough nesting to exhaust the parser stack.
-          // Inject that fatal exit so the same ownership boundary is tested on newer Gson.
+          // Exercise a fatal parser exit before a reply can take ownership of the socket.
           if (line.equals("failed-admission")) throw new StackOverflowError("Request parse failed");
           try {
             if (line.equals("pending")) {

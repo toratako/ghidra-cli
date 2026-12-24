@@ -11,7 +11,6 @@ import ghidra.framework.model.ProjectLocator;
 import ghidra.util.task.TaskMonitor;
 import ghidracli.protocol.JsonProtocol;
 import java.io.IOException;
-import java.lang.reflect.Method;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Properties;
@@ -189,9 +188,8 @@ public final class ProjectArchive {
     JsonObject result = new JsonObject();
     JsonArray links = new JsonArray();
     int[] counts = new int[2];
-    boolean[] complete = {true};
     try {
-      inspectFolder(data.getRootFolder(), links, counts, complete);
+      inspectFolder(data.getRootFolder(), links, counts);
     } finally {
       data.close();
     }
@@ -199,7 +197,7 @@ public final class ProjectArchive {
     result.addProperty("folders", counts[1]);
     JsonObject dependencies = new JsonObject();
     dependencies.addProperty("scope", "project_links");
-    dependencies.addProperty("complete", complete[0]);
+    dependencies.addProperty("complete", true);
     dependencies.add("links", links);
     JsonArray unexamined = new JsonArray();
     unexamined.add(
@@ -209,56 +207,24 @@ public final class ProjectArchive {
     return result;
   }
 
-  private void inspectFolder(DomainFolder folder, JsonArray links, int[] counts, boolean[] complete)
-      throws Exception {
+  private void inspectFolder(DomainFolder folder, JsonArray links, int[] counts) throws Exception {
     for (DomainFile file : folder.getFiles()) {
       monitor.checkCancelled();
       counts[0]++;
-      // Link APIs changed in Ghidra 12.1. Reflect only that boundary so
-      // older supported installations still compile and report uncertainty.
-      try {
-        Method isLink;
-        try {
-          isLink = DomainFile.class.getMethod("isLink");
-        } catch (NoSuchMethodException olderGhidra) {
-          isLink = DomainFile.class.getMethod("isLinkFile");
-        }
-        if (!Boolean.TRUE.equals(isLink.invoke(file))) continue;
-        JsonObject link = new JsonObject();
-        link.addProperty("path", file.getPathname());
-        link.addProperty("content_type", file.getContentType());
-        try {
-          Object info = DomainFile.class.getMethod("getLinkInfo").invoke(file);
-          Class<?> api =
-              Class.forName(
-                  "ghidra.framework.model.LinkFileInfo", true, DomainFile.class.getClassLoader());
-          link.addProperty("target", (String) api.getMethod("getLinkPath").invoke(info));
-          link.addProperty(
-              "direct_external", (Boolean) api.getMethod("isExternalLink").invoke(info));
-        } catch (NoSuchMethodException | ClassNotFoundException olderGhidra) {
-          try {
-            Class<?> api =
-                Class.forName(
-                    "ghidra.framework.data.LinkHandler", true, DomainFile.class.getClassLoader());
-            Object url = api.getMethod("getURL", DomainFile.class).invoke(null, file);
-            link.addProperty("target", url.toString());
-            link.addProperty("direct_external", true);
-          } catch (NoSuchMethodException | ClassNotFoundException unavailable) {
-            complete[0] = false;
-            link.add("target", null);
-            link.add("direct_external", null);
-          }
-        }
-        links.add(link);
-      } catch (NoSuchMethodException error) {
-        complete[0] = false;
-      }
+      if (!file.isLink()) continue;
+      var info = file.getLinkInfo();
+      JsonObject link = new JsonObject();
+      link.addProperty("path", file.getPathname());
+      link.addProperty("content_type", file.getContentType());
+      link.addProperty("target", info.getLinkPath());
+      link.addProperty("direct_external", info.isExternalLink());
+      links.add(link);
     }
     for (DomainFolder child : folder.getFolders()) {
       monitor.checkCancelled();
       // Real project folders only; never traverse a linked target.
       counts[1]++;
-      inspectFolder(child, links, counts, complete);
+      inspectFolder(child, links, counts);
     }
   }
 

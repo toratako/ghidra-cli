@@ -2,9 +2,9 @@ package ghidracli.analysis;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import ghidra.app.decompiler.ClangBitFieldToken;
 import ghidra.app.decompiler.ClangFieldToken;
 import ghidra.app.decompiler.ClangNode;
-import ghidra.app.decompiler.ClangToken;
 import ghidra.app.decompiler.ClangVariableToken;
 import ghidra.app.decompiler.DecompileResults;
 import ghidra.program.model.data.Array;
@@ -24,7 +24,6 @@ import ghidra.program.model.pcode.Varnode;
 import ghidra.util.exception.CancelledException;
 import ghidracli.query.AddressCodec;
 import ghidracli.session.ProgramSession;
-import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -149,11 +148,8 @@ final class FieldUses {
                     token.getPcodeOp(), precedingVariables.get(token.getPcodeOp()), false));
           }
         }
-      } else if (node instanceof ClangToken token
-          && node.getClass().getName().equals("ghidra.app.decompiler.ClangBitFieldToken")) {
-        // This native token was added after Ghidra 11. Keep the bridge loadable
-        // there; byte-storage overlap alone never identifies a bit-field.
-        DataTypeComponent component = bitFieldComponent(token);
+      } else if (node instanceof ClangBitFieldToken token) {
+        DataTypeComponent component = token.getComponent();
         if (component != null && sameParent(component.getParent())) {
           PcodeOp op = token.getPcodeOp();
           recordBitFieldStorage(op);
@@ -182,15 +178,6 @@ final class FieldUses {
       // evidence that those neighboring fields were semantically read.
       PcodeOp load = op.getInput(0).getDef();
       if (load != null && load.getOpcode() == PcodeOp.LOAD) nativeMembers.add(load);
-    }
-  }
-
-  private static DataTypeComponent bitFieldComponent(ClangToken token) throws Exception {
-    try {
-      return (DataTypeComponent) token.getClass().getMethod("getComponent").invoke(token);
-    } catch (InvocationTargetException e) {
-      if (e.getCause() instanceof Exception cause) throw cause;
-      throw e;
     }
   }
 
