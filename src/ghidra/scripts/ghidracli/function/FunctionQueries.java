@@ -80,30 +80,22 @@ public final class FunctionQueries {
     funcData.addProperty("entry_point", AddressCodec.format(func.getEntryPoint()));
     funcData.add("tags", TagSupport.functionTagNames(func));
 
-    String sig = null;
-    try {
-      sig = func.getPrototypeString(false, false);
-    } catch (Exception e) {
-      // ignore
-    }
-    if (sig != null) {
-      funcData.addProperty("signature", sig);
-    } else {
-      funcData.add("signature", JsonNull.INSTANCE);
-    }
-
+    funcData.addProperty("signature", prototype(func));
     funcData.addProperty("calling_convention", func.getCallingConventionName());
     funcData.addProperty("no_return", func.hasNoReturn());
     funcData.add("stack_purge", stackPurgeToJson(func));
 
-    String comment = func.getComment();
-    if (comment != null) {
-      funcData.addProperty("comment", comment);
-    } else {
-      funcData.add("comment", JsonNull.INSTANCE);
-    }
-
+    funcData.addProperty("comment", func.getComment());
     return funcData;
+  }
+
+  /** One unrenderable prototype must not hide the function's other attributes. */
+  public static String prototype(Function func) {
+    try {
+      return func.getPrototypeString(false, false);
+    } catch (RuntimeException unrenderable) {
+      return null;
+    }
   }
 
   /** Explain an incomplete decompilation; Ghidra may not supply a diagnostic of its own. */
@@ -131,6 +123,12 @@ public final class FunctionQueries {
         + (diagnostic == null || diagnostic.isBlank()
             ? "no diagnostic returned by Ghidra"
             : diagnostic.trim());
+  }
+
+  /** Identify the function that owns a thunk's saved signature and frame. */
+  static void addEffective(JsonObject result, Function effective) {
+    result.addProperty("effective_function", effective.getName());
+    result.addProperty("effective_address", AddressCodec.format(effective.getEntryPoint()));
   }
 
   JsonObject stackPurgeToJson(Function func) {
@@ -188,9 +186,7 @@ public final class FunctionQueries {
       Function immediate = func.getThunkedFunction(false);
       result.addProperty("thunk_function", immediate.getName());
       result.addProperty("thunk_address", AddressCodec.format(immediate.getEntryPoint()));
-      Function effective = func.getThunkedFunction(true);
-      result.addProperty("effective_function", effective.getName());
-      result.addProperty("effective_address", AddressCodec.format(effective.getEntryPoint()));
+      addEffective(result, func.getThunkedFunction(true));
     }
     return result;
   }
@@ -199,10 +195,8 @@ public final class FunctionQueries {
     StackFrame frame = func.getStackFrame();
     // FunctionDB forwards the frame through the entire thunk chain. Keep its
     // owner explicit even when the caller did not request signature details.
-    Function effective = frame.getFunction();
     JsonObject result = new JsonObject();
-    result.addProperty("effective_function", effective.getName());
-    result.addProperty("effective_address", AddressCodec.format(effective.getEntryPoint()));
+    addEffective(result, frame.getFunction());
     result.addProperty("frame_size", frame.getFrameSize());
     result.addProperty("local_size", frame.getLocalSize());
     result.addProperty("parameter_size", frame.getParameterSize());

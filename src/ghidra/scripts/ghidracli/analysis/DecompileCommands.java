@@ -61,17 +61,7 @@ public final class DecompileCommands {
       String code = results.getDecompiledFunction().getC();
       JsonObject result = functionQueries.functionContext(func);
       result.addProperty("predicate_simplification", options.isPredicate());
-      String sig = null;
-      try {
-        sig = func.getPrototypeString(false, false);
-      } catch (Exception e) {
-        // ignore
-      }
-      if (sig != null) {
-        result.addProperty("signature", sig);
-      } else {
-        result.add("signature", JsonNull.INSTANCE);
-      }
+      result.addProperty("signature", FunctionQueries.prototype(func));
       result.addProperty("code", code);
       if (getArgBool(args, "with_addresses", false)) {
         result.add("line_addresses", DecompileAddresses.collect(results, session));

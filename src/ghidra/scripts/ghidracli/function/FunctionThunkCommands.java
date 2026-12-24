@@ -82,7 +82,7 @@ public final class FunctionThunkCommands {
     result.addProperty("address", AddressCodec.format(function.getEntryPoint()));
     result.addProperty("namespace", function.getParentNamespace().getName(true));
     result.addProperty("is_thunk", function.isThunk());
-    result.addProperty("signature", function.getPrototypeString(false, false));
+    result.addProperty("signature", FunctionQueries.prototype(function));
     result.addProperty("calling_convention", function.getCallingConventionName());
     result.addProperty("no_return", function.hasNoReturn());
     result.add("stack_purge", functionQueries.stackPurgeToJson(function));
@@ -91,8 +91,7 @@ public final class FunctionThunkCommands {
     if (!function.isThunk()) {
       signature.add("thunk_function", JsonNull.INSTANCE);
       signature.add("thunk_address", JsonNull.INSTANCE);
-      signature.addProperty("effective_function", function.getName());
-      signature.addProperty("effective_address", AddressCodec.format(function.getEntryPoint()));
+      FunctionQueries.addEffective(signature, function);
     }
     result.add("signature_details", signature);
     return result;

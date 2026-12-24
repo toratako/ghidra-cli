@@ -320,8 +320,9 @@ specification's list; unsupported names fail before the function is changed.
 the return type. Newly inferred parameter types remain undefined where this
 preserves their ABI storage; types needed for their ABI placement are retained.
 Existing explicit parameter metadata is preserved. `parameters_committed` counts
-newly saved inferred parameters, or zero when none were added. Thunk edits report
-the ultimate metadata owner as `effective_function` and `effective_address`.
+newly saved inferred parameters, or zero when none were added. Through a thunk,
+this and the calling-convention, no-return, and stack-purge edits report the
+ultimate metadata owner as `effective_function` and `effective_address`.
 Required decompilation or parameter preservation failures roll back the request;
 an explicit complete `function_set_signature` is the recovery path when the
 parameter definition cannot be inferred safely.

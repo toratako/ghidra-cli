@@ -442,3 +442,30 @@ fn external_destinations_are_allowed_and_invalid_edges_roll_back_without_wrong_t
         assert_eq!(reopened, before);
     });
 }
+
+#[test]
+#[serial]
+fn no_return_edits_through_a_thunk_name_the_changed_function() {
+    require_ghidra!();
+    with_fixture(|client, _| {
+        let set_no_return = || {
+            client
+                .send_command(
+                    "function_set_noreturn",
+                    Some(json!({"target": "source", "value": true})),
+                )
+                .unwrap()
+        };
+        set(client, "source", "dynamic_target");
+        let changed = set_no_return();
+        let destination = get(client, "dynamic_target");
+        assert_eq!(destination["no_return"], true);
+        assert_eq!(changed["function"], "source");
+        assert_eq!(changed["effective_function"], destination["name"]);
+        assert_eq!(changed["effective_address"], destination["address"]);
+
+        clear(client, "source");
+        let direct = set_no_return();
+        assert!(direct.get("effective_function").is_none(), "{direct}");
+    });
+}
