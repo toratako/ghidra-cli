@@ -19,6 +19,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Count nested strings and exclude undecodable values in `program stats`,
   matching `string list`.
 - Report an unknown `function_count` as null in `program list` instead of zero.
+- Keep an existing label as the function name when `function create` omits
+  `NAME`, and otherwise use Ghidra's default name so it follows later rebases.
 - Explain decompilation failures without a native diagnostic in variable,
   return-type, and High P-code requests instead of reporting `null`.
 

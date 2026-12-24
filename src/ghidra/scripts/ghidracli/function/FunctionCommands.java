@@ -194,6 +194,7 @@ public final class FunctionCommands {
 
     String target = getArgString(args, "address");
     String requestedName = getArgString(args, "name");
+    if (requestedName != null && requestedName.isEmpty()) requestedName = null;
     if (target == null || target.isEmpty()) {
       return errorResult("Function target required");
     }
@@ -217,25 +218,20 @@ public final class FunctionCommands {
         return functionAlreadyExistsError(addr, owner);
       }
 
-      String functionName =
-          (requestedName == null || requestedName.isEmpty())
-              ? ("FUN_" + addr.toString().replace(":", ""))
-              : requestedName;
-
       Listing listing = session.program().getListing();
-      boolean autoDisassembled = false;
+      boolean disassemble = listing.getInstructionAt(addr) == null;
 
       // The most common reason createFunction rejects an address: no
       // instruction has been disassembled there yet (static auto-analysis
       // never reached it, e.g. a computed-jump table target). Disassemble
       // first rather than making the caller do it via a separate command.
-      if (listing.getInstructionAt(addr) == null) {
-        autoDisassembled = session.disassemble(addr);
+      if (disassemble) {
+        boolean completed = session.disassemble(addr);
         session.monitor().checkCancelled();
         // Native disassembly can report success without defining an
         // instruction. CreateFunctionCmd would accept a one-byte placeholder.
-        if (!autoDisassembled || listing.getInstructionAt(addr) == null) {
-          return diagnoseCreateFunctionFailure(addr, autoDisassembled, null);
+        if (!completed || listing.getInstructionAt(addr) == null) {
+          return diagnoseCreateFunctionFailure(addr, disassemble, null);
         }
       }
 
@@ -264,26 +260,31 @@ public final class FunctionCommands {
         // body must contain the entrypoint". CreateFunctionCmd is what
         // GhidraScript.createFunction()/the UI's "Create Function" action use: it
         // follows flow from the entry point to compute a correct body first.
+        // Without a name it keeps an existing label, or a default name that follows the entry.
         CreateFunctionCmd cmd =
-            new CreateFunctionCmd(functionName, addr, body, SourceType.USER_DEFINED);
+            new CreateFunctionCmd(
+                requestedName,
+                addr,
+                body,
+                requestedName == null ? SourceType.DEFAULT : SourceType.USER_DEFINED);
         boolean ok = cmd.applyTo(session.program(), session.monitor());
         session.monitor().checkCancelled();
         if (!ok) {
           // Check likely causes (no instruction landed, a shared-code tail
           // jump, or a code-unit boundary) to retain useful failure detail.
-          return diagnoseCreateFunctionFailure(addr, autoDisassembled, cmd.getStatusMsg());
+          return diagnoseCreateFunctionFailure(addr, disassemble, cmd.getStatusMsg());
         }
         created = fm.getFunctionAt(addr);
       } catch (Exception e) {
         // CreateFunctionCmd rejects some addresses by throwing rather than
         // returning false -- run it through the same diagnosis either way instead
         // of losing the detail to the generic catch below.
-        return diagnoseCreateFunctionFailure(addr, autoDisassembled, e.getMessage());
+        return diagnoseCreateFunctionFailure(addr, disassemble, e.getMessage());
       }
       if (created == null) {
-        return diagnoseCreateFunctionFailure(addr, autoDisassembled, null);
+        return diagnoseCreateFunctionFailure(addr, disassemble, null);
       }
-      if (requestedName != null && !requestedName.isEmpty()) {
+      if (requestedName != null) {
         // Native thunk detection creates through a separate command that
         // inherits the entry's label instead of the requested name.
         created.setName(requestedName, SourceType.USER_DEFINED);
@@ -294,7 +295,7 @@ public final class FunctionCommands {
       result.addProperty("status", "created");
       result.addProperty("name", created.getName());
       result.addProperty("address", AddressCodec.format(created.getEntryPoint()));
-      if (autoDisassembled) result.addProperty("auto_disassembled", true);
+      if (disassemble) result.addProperty("auto_disassembled", true);
       return result;
     } catch (Exception e) {
       return failureResult("Failed to create function", e);
@@ -322,12 +323,12 @@ public final class FunctionCommands {
   }
 
   private JsonObject diagnoseCreateFunctionFailure(
-      Address addr, boolean autoDisassembled, String thrownMessage) {
+      Address addr, boolean disassembled, String thrownMessage) {
     Listing listing = session.program().getListing();
     List<String> reasons = new ArrayList<>();
     JsonObject detail = new JsonObject();
     detail.addProperty("address", AddressCodec.format(addr));
-    detail.addProperty("auto_disassembled_attempted", autoDisassembled);
+    detail.addProperty("auto_disassembled_attempted", disassembled);
     if (thrownMessage != null) {
       detail.addProperty("ghidra_exception", thrownMessage);
     }

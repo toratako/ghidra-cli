@@ -173,6 +173,31 @@ fn function_creation_retains_the_requested_name_when_native_creation_detects_a_t
 
 #[test]
 #[serial]
+fn unnamed_function_creation_keeps_labels_and_default_names_follow_the_entry() {
+    require_ghidra!();
+    with_fixture("x86:LE:32:default", |client, _| {
+        for address in ["0x1180", "0x1190"] {
+            client.memory_write(address, "c3").unwrap();
+        }
+        client.symbol_create_label("0x1180", "saved_label").unwrap();
+        for (address, name) in [("0x1180", "saved_label"), ("0x1190", "FUN_00001190")] {
+            let created = client
+                .send_command("create_function", Some(json!({"address":address})))
+                .unwrap();
+            assert_eq!(created["name"], name, "{created}");
+            assert_eq!(created["auto_disassembled"], true, "{created}");
+        }
+        client
+            .send_command("program_rebase", Some(json!({"base":"0x10000"})))
+            .unwrap();
+        for (address, name) in [("0x11180", "saved_label"), ("0x11190", "FUN_00011190")] {
+            assert_eq!(get(client, address)["name"], name);
+        }
+    });
+}
+
+#[test]
+#[serial]
 fn function_creation_rejects_failed_disassembly_without_creating_an_empty_function() {
     require_ghidra!();
     with_fixture("x86:LE:32:default", |client, program| {
