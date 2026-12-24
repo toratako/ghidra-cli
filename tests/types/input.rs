@@ -1173,3 +1173,50 @@ fn test_type_import_c_category_keeps_existing_same_named_types() {
         categories
     );
 }
+
+#[test]
+#[serial]
+fn types_without_storage_report_zero_size_in_every_listing() {
+    require_ghidra!();
+    let program = create_type_edit_program("x86:LE:64:default");
+    let imported = type_command(
+        &program,
+        &[
+            "import-c",
+            "--code",
+            "struct Marker {}; typedef struct Marker MarkerAlias;",
+        ],
+    );
+    imported.assert_success();
+    let imported: serde_json::Value = imported.data();
+    let types = imported["types"].as_array().unwrap();
+    assert_eq!(types.len(), 2, "{imported}");
+    for row in types {
+        assert_eq!(row["size"], 0, "{row}");
+        let path = row["path"].as_str().unwrap();
+        let definition = type_command(&program, &["get", path]);
+        definition.assert_success();
+        assert_eq!(definition.data::<serde_json::Value>()["size"], 0, "{path}");
+    }
+    let listed = type_command(&program, &["list", "--filter", "name~Marker"]);
+    listed.assert_success();
+    let listed: Vec<serde_json::Value> = listed.data();
+    assert_eq!(listed.len(), 2);
+    assert!(listed.iter().all(|row| row["size"] == 0), "{listed:?}");
+
+    let directory = tempfile::tempdir().unwrap();
+    let archive = directory.path().join("markers.gdt");
+    let archive = archive.to_str().unwrap();
+    type_command(&program, &["archive", "export", archive, "--all"]).assert_success();
+    let inspected = ghidra(harness())
+        .args(["type", "archive", "inspect", archive])
+        .args(["--filter", "name~Marker", "--json"])
+        .run();
+    inspected.assert_success();
+    let inspected: Vec<serde_json::Value> = inspected.data();
+    assert_eq!(inspected.len(), 2);
+    assert!(
+        inspected.iter().all(|row| row["size"] == 0),
+        "{inspected:?}"
+    );
+}

@@ -102,7 +102,7 @@ final class TypeFields {
 
   /** Native packing and alignment use int arithmetic and can wrap the composite size. */
   static void verifySize(Composite type) {
-    int size = type.isZeroLength() ? 0 : type.getLength();
+    int size = TypeSummary.length(type);
     if (size < 0)
       throw new IllegalArgumentException(
           "Composite size exceeds its supported range in " + type.getPathName());
@@ -128,7 +128,7 @@ final class TypeFields {
       count++;
       end = (long) field.getOffset() + field.getLength();
     }
-    count += StructureFields.length(struct) - end;
+    count += TypeSummary.length(struct) - end;
     if (count < 0 || count > Integer.MAX_VALUE || struct.getNumComponents() != count)
       throw new IllegalArgumentException(
           "structure component count exceeds its supported range in " + struct.getPathName());

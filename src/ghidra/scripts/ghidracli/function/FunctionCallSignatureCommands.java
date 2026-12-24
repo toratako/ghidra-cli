@@ -29,6 +29,7 @@ import ghidra.util.exception.CancelledException;
 import ghidracli.listing.InstructionFlow;
 import ghidracli.query.AddressCodec;
 import ghidracli.session.ProgramSession;
+import ghidracli.types.TypeSummary;
 import ghidracli.types.TypeUseMatcher;
 
 /** Saved prototype overrides owned by the selected caller, including stale sites. */
@@ -298,23 +299,15 @@ public final class FunctionCallSignatureCommands {
     result.addProperty("calling_convention", signature.getCallingConventionName());
     result.addProperty("variadic", signature.hasVarArgs());
     result.addProperty("no_return", signature.hasNoReturn());
-    result.add("return", describeType(signature.getReturnType()));
+    result.add("return", TypeSummary.describeUse(signature.getReturnType()));
     JsonArray parameters = new JsonArray();
     for (ParameterDefinition parameter : signature.getArguments()) {
-      JsonObject row = describeType(parameter.getDataType());
+      JsonObject row = TypeSummary.describeUse(parameter.getDataType());
       row.addProperty("ordinal", parameter.getOrdinal());
       row.addProperty("name", parameter.getName());
       parameters.add(row);
     }
     result.add("params", parameters);
-    return result;
-  }
-
-  private static JsonObject describeType(DataType type) {
-    JsonObject result = new JsonObject();
-    result.addProperty("type", type.getName());
-    result.addProperty("type_path", type.getPathName());
-    result.addProperty("size", type.getLength());
     return result;
   }
 

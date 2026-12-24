@@ -1,6 +1,7 @@
 package ghidracli.types;
 
 import static ghidracli.types.StructureFields.describe;
+import static ghidracli.types.TypeSummary.length;
 
 import com.google.gson.JsonObject;
 import ghidra.docking.settings.Settings;
@@ -19,15 +20,10 @@ import java.util.Objects;
 final class UnionFields {
   private UnionFields() {}
 
-  static int length(Union union) {
-    return union.isZeroLength() ? 0 : union.getLength();
-  }
-
   private static DataTypeComponent target(Union union, int ordinal) {
     if (ordinal < 0 || ordinal >= union.getNumComponents())
       throw new IllegalArgumentException("Union member ordinal is outside the union: " + ordinal);
-    DataTypeComponent field = union.getComponent(ordinal);
-    return field;
+    return union.getComponent(ordinal);
   }
 
   private static void validateName(Union union, String name, int ordinal) throws Exception {

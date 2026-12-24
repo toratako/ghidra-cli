@@ -436,6 +436,10 @@ const SOURCES: &[(&str, &str)] = &[
         include_str!("../scripts/ghidracli/types/TypeResolver.java"),
     ),
     (
+        "ghidracli/types/TypeSummary.java",
+        include_str!("../scripts/ghidracli/types/TypeSummary.java"),
+    ),
+    (
         "ghidracli/types/TypeUseMatcher.java",
         include_str!("../scripts/ghidracli/types/TypeUseMatcher.java"),
     ),

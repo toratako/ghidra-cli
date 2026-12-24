@@ -22,6 +22,7 @@ import ghidracli.protocol.JsonProtocol;
 import ghidracli.query.AddressCodec;
 import ghidracli.session.ProgramSession;
 import ghidracli.types.StructureFields;
+import ghidracli.types.TypeSummary;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -117,7 +118,7 @@ public final class StructureInferenceCommands {
   private JsonObject describe(Structure structure) throws CancelledException {
     JsonObject result = new JsonObject();
     result.addProperty("kind", "struct");
-    result.addProperty("size", structure.isZeroLength() ? 0 : structure.getLength());
+    result.addProperty("size", TypeSummary.length(structure));
     result.addProperty("packing_enabled", structure.isPackingEnabled());
     JsonArray components = new JsonArray();
     for (var component : structure.getDefinedComponents()) {

@@ -59,7 +59,7 @@ public final class TypeResizeCommands {
       throw new IllegalArgumentException(
           "Resize requires a registered structure with packing disabled");
     Structure structure = (Structure) type;
-    int previous = StructureFields.length(structure);
+    int previous = TypeSummary.length(structure);
     if (previous != size) {
       for (DataTypeComponent field : structure.getDefinedComponents()) {
         session.monitor().checkCancelled();
@@ -76,7 +76,7 @@ public final class TypeResizeCommands {
       List<Application> applications = captureApplications(session, affected);
       List<VariableApplication> variables = captureVariables(session, affected);
       structure.setLength(size);
-      if (StructureFields.length(structure) != size)
+      if (TypeSummary.length(structure) != size)
         throw new IllegalArgumentException("Ghidra did not retain the requested structure size");
       for (Definition definition : affected.values()) {
         session.monitor().checkCancelled();
@@ -416,8 +416,7 @@ public final class TypeResizeCommands {
         require(length == field.getLength(), "field length changed in " + location);
       }
       require(
-          (long) field.getOffset() + field.getLength()
-              <= (parent.isZeroLength() ? 0 : parent.getLength()),
+          (long) field.getOffset() + field.getLength() <= TypeSummary.length(parent),
           "field extends beyond " + location);
     }
   }

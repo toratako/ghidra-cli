@@ -292,7 +292,8 @@ selection uses the zero-based value returned by `type_get`.
 `type_field_append` and the three edits return a common receipt:
 `{status, changed, name, path, kind, size_before, size_after, before, after}`.
 `name`, `path`, and `kind` identify the containing type. Sizes describe that
-type, with logical size zero for empty composites. `before` and `after` are
+type; here and in every type listing, types without storage have size zero, not
+Ghidra's placeholder length. `before` and `after` are
 component snapshots using the `type_get.components` schema, or null when no
 defined field exists on that side of the edit. Status is `appended`, `created`,
 `updated`, `cleared`, `deleted`, or `unchanged`; `changed` is false only for

@@ -26,6 +26,7 @@ import ghidracli.query.AddressCodec;
 import ghidracli.query.AddressResolver;
 import ghidracli.query.ListQuery;
 import ghidracli.session.ProgramSession;
+import ghidracli.types.TypeSummary;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -314,7 +315,7 @@ public final class SymbolCommands {
             JsonObject row = new JsonObject();
             row.addProperty("id", Long.toString(id));
             row.addProperty("path", type.getPathName());
-            row.addProperty("size", type.getLength());
+            row.addProperty("size", TypeSummary.length(type));
             createdTypes.add(row);
           }
         }

@@ -36,7 +36,7 @@ public final class BitFieldCommands {
       int offset = StructureFields.offset(args);
       int storage = requiredInteger(args, "storage_size");
       TypeResizeCommands.PropagationSnapshot propagation =
-          (long) offset + storage > StructureFields.length(structure)
+          (long) offset + storage > TypeSummary.length(structure)
               ? new TypeResizeCommands.PropagationSnapshot(session, structure)
               : null;
       JsonObject result =

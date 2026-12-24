@@ -49,7 +49,7 @@ public final class TypeArchiveCommands {
         for (int i = Math.min(offset, candidates.size()); i < candidates.size(); i++) {
           session.monitor().checkCancelled();
           if (limit != 0 && rows.size() >= limit) break;
-          rows.add(TypeArchiveGraph.describe(candidates.get(i)));
+          rows.add(TypeSummary.describeIdentity(candidates.get(i)));
         }
         requireUnchanged(file, read.fingerprint);
         JsonObject result = new JsonObject();
@@ -201,7 +201,7 @@ public final class TypeArchiveCommands {
   private JsonObject candidates(DataTypeManager manager) throws Exception {
     JsonArray rows = new JsonArray();
     for (DataType type : TypeArchiveGraph.candidates(manager, session.monitor()))
-      rows.add(TypeArchiveGraph.describe(type));
+      rows.add(TypeSummary.describeIdentity(type));
     JsonObject result = new JsonObject();
     result.add("types", rows);
     return result;

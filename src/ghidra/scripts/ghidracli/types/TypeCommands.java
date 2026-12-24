@@ -7,10 +7,8 @@ import static ghidracli.protocol.JsonProtocol.getNonnegativeIntArg;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
-import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import ghidra.program.database.data.DataTypeUtilities;
-import ghidra.program.model.data.Array;
 import ghidra.program.model.data.Composite;
 import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.DataTypeComponent;
@@ -18,8 +16,6 @@ import ghidra.program.model.data.DataTypeManager;
 import ghidra.program.model.data.EnumDataType;
 import ghidra.program.model.data.FunctionDefinition;
 import ghidra.program.model.data.ParameterDefinition;
-import ghidra.program.model.data.Pointer;
-import ghidra.program.model.data.SourceArchive;
 import ghidra.program.model.data.Structure;
 import ghidra.program.model.data.StructureDataType;
 import ghidra.program.model.data.TypeDef;
@@ -30,7 +26,6 @@ import ghidracli.query.IntegerLiteral;
 import ghidracli.query.ListQuery;
 import ghidracli.session.ProgramSession;
 import java.util.Iterator;
-import java.util.Locale;
 
 public final class TypeCommands {
   private static final int MAX_COMPONENTS = 100_000;
@@ -59,26 +54,7 @@ public final class TypeCommands {
         continue;
       }
 
-      JsonObject typeData = new JsonObject();
-      typeData.addProperty("name", dt.getName());
-      typeData.addProperty("path", dt.getPathName());
-      typeData.addProperty("category", dt.getCategoryPath().toString());
-      typeData.addProperty(
-          "size",
-          dt instanceof Structure
-              ? StructureFields.length((Structure) dt)
-              : dt instanceof Union ? UnionFields.length((Union) dt) : dt.getLength());
-      String kind;
-      if (dt instanceof Structure) kind = "struct";
-      else if (dt instanceof Union) kind = "union";
-      else if (dt instanceof ghidra.program.model.data.Enum) kind = "enum";
-      else if (dt instanceof TypeDef) kind = "typedef";
-      else if (dt instanceof FunctionDefinition) kind = "functiondef";
-      else if (dt instanceof Pointer) kind = "pointer";
-      else if (dt instanceof Array) kind = "array";
-      else kind = "other";
-      typeData.addProperty("kind", kind);
-      types.add(typeData);
+      types.add(TypeSummary.describe(dt));
       query.record();
     }
 
@@ -99,28 +75,18 @@ public final class TypeCommands {
       return errorResult("Type not found: " + typeName);
     }
 
-    JsonObject typeInfo = new JsonObject();
-    typeInfo.addProperty("name", dataType.getName());
-    typeInfo.addProperty("path", dataType.getPathName());
-    typeInfo.addProperty("category", dataType.getCategoryPath().toString());
-    typeInfo.addProperty("size", dataType.getLength());
+    JsonObject typeInfo = TypeSummary.describeIdentity(dataType);
     typeInfo.addProperty("description", dataType.getDescription());
-    addIdentity(typeInfo, dataType);
 
     if (dataType instanceof Structure) {
-      typeInfo.addProperty("kind", "struct");
       Structure struct = (Structure) dataType;
-      typeInfo.addProperty("size", StructureFields.length(struct));
       typeInfo.addProperty("packing_enabled", struct.isPackingEnabled());
       typeInfo.add("components", describeComponents(struct));
     } else if (dataType instanceof Union) {
-      typeInfo.addProperty("kind", "union");
       Union union = (Union) dataType;
-      typeInfo.addProperty("size", UnionFields.length(union));
       typeInfo.addProperty("packing_enabled", union.isPackingEnabled());
       typeInfo.add("components", describeComponents(union));
     } else if (dataType instanceof ghidra.program.model.data.Enum) {
-      typeInfo.addProperty("kind", "enum");
       ghidra.program.model.data.Enum enumType = (ghidra.program.model.data.Enum) dataType;
       JsonArray members = new JsonArray();
       for (String name : enumType.getNames()) {
@@ -132,34 +98,26 @@ public final class TypeCommands {
       }
       typeInfo.add("members", members);
     } else if (dataType instanceof TypeDef) {
-      typeInfo.addProperty("kind", "typedef");
       TypeDef td = (TypeDef) dataType;
       typeInfo.addProperty("base_type", td.getDataType().getName());
       typeInfo.addProperty("base_type_path", td.getDataType().getPathName());
     } else if (dataType instanceof FunctionDefinition) {
-      typeInfo.addProperty("kind", "functiondef");
       FunctionDefinition function = (FunctionDefinition) dataType;
       typeInfo.addProperty("comment", function.getComment());
       typeInfo.addProperty("calling_convention", function.getCallingConventionName());
       typeInfo.addProperty("variadic", function.hasVarArgs());
       typeInfo.addProperty("no_return", function.hasNoReturn());
-      typeInfo.add("return", describeSignatureType(function.getReturnType()));
+      typeInfo.add("return", TypeSummary.describeUse(function.getReturnType()));
       JsonArray parameters = new JsonArray();
       for (ParameterDefinition parameter : function.getArguments()) {
         session.monitor().checkCancelled();
-        JsonObject row = describeSignatureType(parameter.getDataType());
+        JsonObject row = TypeSummary.describeUse(parameter.getDataType());
         row.addProperty("ordinal", parameter.getOrdinal());
         row.addProperty("name", parameter.getName());
         row.addProperty("comment", parameter.getComment());
         parameters.add(row);
       }
       typeInfo.add("params", parameters);
-    } else if (dataType instanceof Pointer) {
-      typeInfo.addProperty("kind", "pointer");
-    } else if (dataType instanceof Array) {
-      typeInfo.addProperty("kind", "array");
-    } else {
-      typeInfo.addProperty("kind", "other");
     }
 
     return typeInfo;
@@ -185,29 +143,13 @@ public final class TypeCommands {
     return components;
   }
 
-  private static JsonObject describeSignatureType(DataType type) {
+  private static JsonObject created(DataType registered) {
     JsonObject result = new JsonObject();
-    result.addProperty("type", type.getName());
-    result.addProperty("type_path", type.getPathName());
-    result.addProperty("size", type.getLength());
+    result.addProperty("status", "created");
+    result.addProperty("name", registered.getName());
+    result.addProperty("path", registered.getPathName());
+    result.addProperty("kind", TypeSummary.kind(registered));
     return result;
-  }
-
-  private static void addIdentity(JsonObject result, DataType type) {
-    result.addProperty(
-        "universal_id", type.getUniversalID() == null ? null : type.getUniversalID().toString());
-    SourceArchive archive = type.getSourceArchive();
-    if (archive == null) {
-      result.add("source_archive", JsonNull.INSTANCE);
-    } else {
-      JsonObject source = new JsonObject();
-      source.addProperty(
-          "id",
-          archive.getSourceArchiveID() == null ? null : archive.getSourceArchiveID().toString());
-      source.addProperty("name", archive.getName());
-      source.addProperty("kind", archive.getArchiveType().name().toLowerCase(Locale.ROOT));
-      result.add("source_archive", source);
-    }
   }
 
   public JsonObject handleTypeCreate(JsonObject args) {
@@ -235,11 +177,7 @@ public final class TypeCommands {
       StructureDataType newStruct = new StructureDataType(typeName, 0);
       DataType registered = dtm.addDataType(newStruct, null);
 
-      JsonObject result = new JsonObject();
-      result.addProperty("status", "created");
-      result.addProperty("name", registered.getName());
-      result.addProperty("path", registered.getPathName());
-      return result;
+      return created(registered);
     } catch (Exception e) {
       return failureResult("Failed to create type", e);
     }
@@ -256,12 +194,7 @@ public final class TypeCommands {
       DataType registered =
           dtm.addDataType(
               new UnionDataType(ghidra.program.model.data.CategoryPath.ROOT, name, dtm), null);
-      JsonObject result = new JsonObject();
-      result.addProperty("status", "created");
-      result.addProperty("name", registered.getName());
-      result.addProperty("path", registered.getPathName());
-      result.addProperty("kind", "union");
-      return result;
+      return created(registered);
     } catch (Exception e) {
       return failureResult("Failed to create union", e);
     }
@@ -349,11 +282,7 @@ public final class TypeCommands {
       }
       DataType registered = dtm.addDataType(enumDt, null);
 
-      JsonObject result = new JsonObject();
-      result.addProperty("status", "created");
-      result.addProperty("name", registered.getName());
-      result.addProperty("path", registered.getPathName());
-      result.addProperty("kind", "enum");
+      JsonObject result = created(registered);
       result.addProperty("size", size);
       return result;
     } catch (Exception e) {
@@ -375,11 +304,7 @@ public final class TypeCommands {
       TypedefDataType td = new TypedefDataType(name, baseType);
       DataType registered = dtm.addDataType(td, null);
 
-      JsonObject result = new JsonObject();
-      result.addProperty("status", "created");
-      result.addProperty("name", registered.getName());
-      result.addProperty("path", registered.getPathName());
-      result.addProperty("kind", "typedef");
+      JsonObject result = created(registered);
       result.addProperty("base_type", baseTypeName);
       return result;
     } catch (Exception e) {
@@ -441,7 +366,7 @@ public final class TypeCommands {
       Integer size = StructureFields.size(args);
       DataTypeComponent expected;
       if (size != null) {
-        if ((long) StructureFields.length(struct) + size > Integer.MAX_VALUE)
+        if ((long) TypeSummary.length(struct) + size > Integer.MAX_VALUE)
           return errorResult("Field size must fit within the structure");
         expected = staged.add(fieldDataType, size, fieldName, null);
         if (expected.getLength() != size)
@@ -454,7 +379,7 @@ public final class TypeCommands {
         return errorResult("Ghidra did not preserve the requested field name");
       TypeFields.verifyComponentCount(staged);
       // Preserve existing components and their per-field default settings.
-      int sizeBefore = StructureFields.length(struct);
+      int sizeBefore = TypeSummary.length(struct);
       TypeResizeCommands.PropagationSnapshot propagation =
           new TypeResizeCommands.PropagationSnapshot(session, struct);
       DataTypeComponent added =
@@ -465,7 +390,7 @@ public final class TypeCommands {
       return TypeFields.result(
           struct,
           sizeBefore,
-          StructureFields.length(struct),
+          TypeSummary.length(struct),
           null,
           StructureFields.describe(added),
           "appended");
@@ -571,7 +496,7 @@ public final class TypeCommands {
 
       Structure struct = (Structure) structType;
       DataTypeComponent field = TypeFields.structureDeletionTarget(struct, args);
-      int sizeBefore = StructureFields.length(struct);
+      int sizeBefore = TypeSummary.length(struct);
       JsonObject before = StructureFields.describe(field);
       Structure staged = (Structure) struct.copy(struct.getDataTypeManager());
       staged.delete(field.getOrdinal());
@@ -583,7 +508,7 @@ public final class TypeCommands {
       }
       TypeResizeCommands.PropagationSnapshot propagation =
           struct.isPackingEnabled()
-                  || StructureFields.length(staged) != sizeBefore
+                  || TypeSummary.length(staged) != sizeBefore
                   || staged.getAlignment() != struct.getAlignment()
               ? new TypeResizeCommands.PropagationSnapshot(session, struct, deletedDefinedIndex)
               : null;
@@ -591,7 +516,7 @@ public final class TypeCommands {
       TypeFields.verifyComponentCount(struct);
       if (propagation != null) propagation.verify();
       return TypeFields.result(
-          struct, sizeBefore, StructureFields.length(struct), before, null, "deleted");
+          struct, sizeBefore, TypeSummary.length(struct), before, null, "deleted");
     } catch (Exception e) {
       return failureResult("Failed to delete field", e);
     }

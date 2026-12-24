@@ -70,7 +70,7 @@ final class TypeArchiveGraph {
   JsonObject transfer(DataTypeManager destination, TaskMonitor monitor) throws Exception {
     Map<String, DataType> reusable = preflight(destination, monitor);
     Map<String, JsonObject> before = new HashMap<>();
-    reusable.forEach((path, type) -> before.put(path, describe(type)));
+    reusable.forEach((path, type) -> before.put(path, TypeSummary.describeIdentity(type)));
     DataTypeConflictHandler strict =
         new DataTypeConflictHandler() {
           private void checked(DataType source, DataType existing) {
@@ -117,7 +117,7 @@ final class TypeArchiveGraph {
       // Report named definitions. Wrappers and built-ins still participate
       // in conflict/layout verification, but are not independent edits.
       if (!selectable(entry.getValue())) continue;
-      JsonObject row = describe(resolved.types.get(path));
+      JsonObject row = TypeSummary.describeIdentity(resolved.types.get(path));
       row.addProperty("role", roots.contains(path) ? "root" : "dependency");
       JsonObject previous = before.get(path);
       boolean associated =
@@ -126,7 +126,7 @@ final class TypeArchiveGraph {
                   || !Objects.equals(previous.get("source_archive"), row.get("source_archive")));
       row.addProperty(
           "status", previous == null ? "created" : associated ? "associated" : "reused");
-      row.add("source_type", describe(entry.getValue()));
+      row.add("source_type", TypeSummary.describeIdentity(entry.getValue()));
       rows.add(row);
       if (!roots.contains(path)) dependencies.add(path);
     }
@@ -315,41 +315,6 @@ final class TypeArchiveGraph {
     return result;
   }
 
-  static JsonObject describe(DataType type) {
-    JsonObject result = new JsonObject();
-    result.addProperty("name", type.getName());
-    result.addProperty("path", type.getPathName());
-    result.addProperty("category", type.getCategoryPath().getPath());
-    result.addProperty("kind", kind(type));
-    result.addProperty("size", type.getLength());
-    result.addProperty(
-        "universal_id", type.getUniversalID() == null ? null : type.getUniversalID().toString());
-    SourceArchive source = type.getSourceArchive();
-    JsonObject archive = null;
-    if (source != null) {
-      archive = new JsonObject();
-      archive.addProperty(
-          "id",
-          source.getSourceArchiveID() == null ? null : source.getSourceArchiveID().toString());
-      archive.addProperty("name", source.getName());
-      archive.addProperty("kind", source.getArchiveType().name().toLowerCase(Locale.ROOT));
-    }
-    result.add("source_archive", archive);
-    return result;
-  }
-
-  private static String kind(DataType type) {
-    if (type instanceof Structure) return "struct";
-    if (type instanceof Union) return "union";
-    if (type instanceof ghidra.program.model.data.Enum) return "enum";
-    if (type instanceof TypeDef) return "typedef";
-    if (type instanceof FunctionDefinition) return "functiondef";
-    if (type instanceof Pointer) return "pointer";
-    if (type instanceof Array) return "array";
-    if (type instanceof BitFieldDataType) return "bitfield";
-    return "other";
-  }
-
   private static JsonObject reference(DataType type) {
     JsonObject result = new JsonObject();
     if (type == null) return result;
@@ -368,7 +333,7 @@ final class TypeArchiveGraph {
 
   private static JsonObject layout(DataType type, TaskMonitor monitor) throws CancelledException {
     JsonObject result = reference(type);
-    result.addProperty("kind", kind(type));
+    result.addProperty("kind", TypeSummary.kind(type));
     result.addProperty("alignment", type.getAlignment());
     result.addProperty("zero_length", type.isZeroLength());
     if (type instanceof Composite || type instanceof ghidra.program.model.data.Enum)

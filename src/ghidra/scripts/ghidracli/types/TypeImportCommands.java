@@ -246,7 +246,7 @@ public final class TypeImportCommands {
           JsonObject typeInfo = new JsonObject();
           typeInfo.addProperty("name", best.getName());
           typeInfo.addProperty("path", best.getPathName());
-          typeInfo.addProperty("size", best.getLength());
+          typeInfo.addProperty("size", TypeSummary.length(best));
           typeInfo.addProperty("category", best.getCategoryPath().toString());
           typesArray.add(typeInfo);
         }

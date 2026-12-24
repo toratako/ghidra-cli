@@ -18,6 +18,7 @@ import ghidracli.query.AddressCodec;
 import ghidracli.query.AddressResolver;
 import ghidracli.query.NameSuggestions;
 import ghidracli.session.ProgramSession;
+import ghidracli.types.TypeSummary;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -243,11 +244,7 @@ public final class FunctionQueries {
   }
 
   private JsonObject parameterTypeToJson(Parameter param) {
-    DataType type = param.getDataType();
-    JsonObject result = new JsonObject();
-    result.addProperty("type", type.getName());
-    result.addProperty("type_path", type.getPathName());
-    result.addProperty("size", type.getLength());
+    JsonObject result = TypeSummary.describeUse(param.getDataType());
     // Preserve native <VOID>, <UNASSIGNED>, and <BAD> storage, not an empty location.
     result.addProperty("storage", param.getVariableStorage().toString());
     result.addProperty("storage_size", param.getVariableStorage().size());

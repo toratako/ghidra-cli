@@ -2,7 +2,7 @@ package ghidracli.types;
 
 import static ghidracli.protocol.JsonProtocol.*;
 import static ghidracli.types.StructureFields.describe;
-import static ghidracli.types.StructureFields.length;
+import static ghidracli.types.TypeSummary.length;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;

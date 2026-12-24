@@ -5,6 +5,11 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Include `kind` in `type create struct` results, matching the other `type create`
+  commands.
+
 ### Fixed
 
 - Support Ghidra 12.2, whose data type removal API change prevented the bridge
@@ -21,6 +26,9 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Report an unknown `function_count` as null in `program list` instead of zero.
 - Keep an existing label as the function name when `function create` omits
   `NAME`, and otherwise use Ghidra's default name so it follows later rebases.
+- Report size zero for every type without storage, including typedefs of empty
+  structs and zero-length arrays, and in `type import-c` and
+  `type archive inspect` results, which reported Ghidra's placeholder size of one.
 - Name the function whose no-return state changed as `effective_function` when
   `function set-noreturn` selects a thunk.
 - Explain decompilation failures without a native diagnostic in variable,

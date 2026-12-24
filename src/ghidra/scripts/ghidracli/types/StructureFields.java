@@ -1,5 +1,7 @@
 package ghidracli.types;
 
+import static ghidracli.types.TypeSummary.length;
+
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import ghidra.docking.settings.Settings;
@@ -21,10 +23,6 @@ import java.util.Objects;
 /** Shared component serialization and detached field-edit validation. */
 public final class StructureFields {
   private StructureFields() {}
-
-  static int length(Structure struct) {
-    return struct.isZeroLength() ? 0 : struct.getLength();
-  }
 
   static int offset(JsonObject args) {
     if (args == null || !args.has("offset") || args.get("offset").isJsonNull())
