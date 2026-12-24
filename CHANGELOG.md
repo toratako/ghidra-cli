@@ -5,27 +5,45 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-24
+
+This release supports Ghidra 12.2 with JDK 25 or newer. The minimum supported
+version is now Ghidra 12.1, which requires JDK 21 or newer. Before upgrading,
+run `ghidra-cli bridge stop --project P` for each running project. After
+upgrading, run `ghidra-cli doctor --runtime` to verify bridge startup.
+
 ### Changed
 
-- Require Ghidra 12.1 or newer for both directory installations and standalone
-  JARs. Automatic discovery skips older versions. Explicit selections report
-  the required version before bridge compilation.
-- Reject unusable `GHIDRA_CLI_LAUNCH_TIMEOUT`, `GHIDRA_CLI_CONNECT_DEADLINE`,
+- Skip Ghidra versions older than 12.1 during automatic discovery. Reject
+  explicitly selected directories and standalone JARs below that minimum
+  before compiling the bridge.
+- Reject invalid `GHIDRA_CLI_LAUNCH_TIMEOUT`, `GHIDRA_CLI_CONNECT_DEADLINE`,
   `GHIDRA_CLI_READ_TIMEOUT`, `GHIDRA_CLI_OP_TIMEOUT`, and
-  `GHIDRA_CLI_SHUTDOWN_TIMEOUT` values before bridge work instead of silently
-  selecting the default, which could be an unbounded wait. Require bridge launch
-  timeouts, including `launch_timeout_secs`, to be at least one second.
+  `GHIDRA_CLI_SHUTDOWN_TIMEOUT` values. Falling back to the default could
+  leave a command waiting indefinitely. Launch and connection budgets must
+  be at least one second, including the `launch_timeout_secs` setting.
 - Include `kind` in `type create struct` results, matching the other `type create`
   commands.
+- Ignore query options such as `limit` and `count` on direct `define_code`
+  bridge requests. The operation still returns a change receipt.
+- Share project and program selection across command families and render
+  prepared JSON rows directly without serializing them a second time.
+- Run integration and release tests on Ghidra 12.2 with JDK 25 on Linux,
+  Windows, and macOS. Check bridge startup, type operations, and scripts on
+  Ghidra 12.1.4 with JDK 21 on Linux. Check for new Ghidra releases weekly.
+- Update locked versions of `clap`, `env_logger`, `libc`, `log`, `pest`,
+  `pest_derive`, `uuid`, and `zip`. Update the Java formatter checksum code
+  for `sha2` 0.11 and refresh pinned GitHub Actions.
 
 ### Fixed
 
-- Support Ghidra 12.2, whose data type removal API change prevented the bridge
-  from compiling, and document its JDK 25 requirement.
+- Restore bridge compilation on Ghidra 12.2 by using the data type removal
+  API shared with Ghidra 12.1.
 - Remove compiled output for failed and inline Java scripts on Ghidra 12.2 so
   stale helper classes cannot be loaded by later runs.
-- Reject `0x` inside byte sequences in `memory write` and `find bytes`, such as
-  `de0xad`, instead of dropping it and using different bytes.
+- Reject misplaced hex prefixes and split byte pairs in `memory write` and
+  `find bytes`. Both commands previously read `de0xad` as `de ad`. To specify
+  those two bytes, pass `dead` or `"0xde 0xad"` as a single argument.
 - Report the exception type when a native failure has no message, and retain
   structured error details from failures inside command handlers.
 - Name the unreadable directory when `script list` cannot read it.
@@ -34,16 +52,23 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Report an unknown `function_count` as null in `program list` instead of zero.
 - Keep an existing label as the function name when `function create` omits
   `NAME`, and otherwise use Ghidra's default name so it follows later rebases.
-- Report size zero for every type without storage, including typedefs of empty
-  structs and zero-length arrays, and in `type import-c` and
-  `type archive inspect` results, which reported Ghidra's placeholder size of one.
-- Sort addresses by address space and numeric value, and IDs, constants, and other
-  integers returned as text by value. Text order could place `0x100000000` before
-  `0xfffff000`, or `0x10` before `0x9`.
-- Name the function whose no-return state changed as `effective_function` when
-  `function set-noreturn` selects a thunk.
+- Report zero size for types without storage, including typedefs of empty
+  structs and zero-length arrays. This also applies to `type import-c` and
+  `type archive inspect`, which previously reported a placeholder size of one.
+- Sort addresses by address space and numeric offset, placing `0xfffff000`
+  before `0x100000000`. Sort IDs, constants, and other text columns numerically
+  when all their strings are decimal or hexadecimal integers.
+- Report `effective_function` and `effective_address` when
+  `function set-noreturn` changes a thunk's target.
 - Explain decompilation failures without a native diagnostic in variable,
   return-type, and High P-code requests instead of reporting `null`.
+
+### Security
+
+- Raise the minimum `serde_json` version to 1.0.157 to address
+  [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html),
+  [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html),
+  and [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html).
 
 ## [0.10.3] - 2026-10-18
 
@@ -1715,7 +1740,8 @@ selected nonsleepr and encounter changes, and subsequent work in this repository
   running bridge first so the project lock is released. `ghidra-cli project info`
   likewise reports `Exists` based on those artifacts.
 
-[unreleased]: https://github.com/toratako/ghidra-cli/compare/v0.10.3...HEAD
+[unreleased]: https://github.com/toratako/ghidra-cli/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/toratako/ghidra-cli/compare/v0.10.3...v0.11.0
 [0.10.3]: https://github.com/toratako/ghidra-cli/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/toratako/ghidra-cli/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/toratako/ghidra-cli/compare/v0.10.0...v0.10.1
