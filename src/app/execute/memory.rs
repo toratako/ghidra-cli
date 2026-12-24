@@ -19,10 +19,7 @@ pub(super) fn validate(command: &MemoryCommands) -> anyhow::Result<()> {
         _ => vec![],
     };
     for address in addresses {
-        anyhow::ensure!(
-            crate::address::ExplicitAddress::parse(address).is_some(),
-            "Invalid address '{address}': use an explicit 0x-prefixed address"
-        );
+        super::validation::require_explicit_address(address)?;
     }
     Ok(())
 }
