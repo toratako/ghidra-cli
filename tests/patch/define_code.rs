@@ -223,8 +223,6 @@ fn check_define_code_ranges(
 ) {
     use serde_json::{json, Value};
     for args in [
-        json!({"target": "0x2000", "limit": 1}),
-        json!({"target": "0x2000", "count": 1}),
         json!({"target": "0x2000", "end": "0x1fff"}),
         json!({"target": "0x2000", "end": "register:0x0"}),
         json!({"target": "0x2000", "end": "0xnot-hex"}),

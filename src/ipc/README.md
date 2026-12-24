@@ -698,10 +698,10 @@ requested range when `end` is given. It does not run auto-analysis. The
 receipt contains `address`, `end`, `status` (`defined`/`unchanged`/`failed`),
 `already_defined`, `changed`, `ok`, and `landed`, without instruction rows.
 No definition at the target is an error with the receipt retained in detail.
-Query arguments are rejected. The optional `clear_range.disasm_at` argument
-does not use this bounded operation. Clearing and its optional redisassembly are
-atomic together; a failed redisassembly receipt has
-`status: "failed"` in the error detail. Failure rolls back the clearing.
+The optional `clear_range.disasm_at` argument does not use this bounded
+operation. Clearing and its optional redisassembly are atomic together; a failed
+redisassembly receipt has `status: "failed"` in the error detail. Failure rolls
+back the clearing.
 
 ## Persistence and recovery
 

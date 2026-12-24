@@ -297,12 +297,6 @@ public final class ListingCommands {
     }
 
     try {
-      for (String option :
-          new String[] {"limit", "count", "filter", "sort", "offset", "fields", "format"}) {
-        if (args.has(option))
-          return errorResult(
-              "define_code does not support " + option + "; use disassemble to read instructions");
-      }
       Address addr = addressResolver.resolveAddress(addressStr);
       if (addr == null) return errorResult("Invalid address: " + addressStr);
       String endStr = getArgString(args, "end");

@@ -854,8 +854,7 @@ hits.
 `disasm` retains its containing-instruction/function-entry fallback when
 resolving the start and checks cancellation while collecting instructions.
 
-`define_code` returns a change receipt, never instruction
-rows, and rejects query bounds such as `limit`. `target` and optional inclusive
+`define_code` returns a change receipt, never instruction rows. `target` and optional inclusive
 `end` resolve as exact names or explicit addresses in the same space. Existing
 instructions at the target are left unchanged. Auto-analysis is not run as part
 of the definition operation. The native flow-following disassembler
