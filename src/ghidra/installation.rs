@@ -536,9 +536,27 @@ fn inspect_for(
         .ok_or_else(|| {
             GhidraError::ConfigError(format!("Missing application.version in {properties}"))
         })?;
+    // Both distributions and standalone JARs must supply the 12.1 link and
+    // decompiler APIs. Reject older candidates before selecting a launcher.
+    let mut parts = version.split('.');
+    let mut number = || parts.next().and_then(|part| part.parse::<u32>().ok());
+    let release = number().zip(number()).ok_or_else(|| {
+        GhidraError::ConfigError(format!(
+            "Invalid application.version '{version}' in {properties}"
+        ))
+    })?;
+    if release < (12, 1) {
+        return Err(GhidraError::ConfigError(format!(
+            "Ghidra {version} is unsupported. Select Ghidra 12.1 or newer."
+        )));
+    }
     let min_java = property("application.java.min")
         .and_then(|value| value.parse().ok())
-        .unwrap_or(DEFAULT_MIN_JAVA);
+        .unwrap_or(if release >= (12, 2) {
+            25
+        } else {
+            DEFAULT_MIN_JAVA
+        });
     let path = dunce::canonicalize(path).map_err(|e| path_io("installation.resolve", path, e))?;
     if kind == InstallationKind::Jar {
         jar::validate_path(&path)?;

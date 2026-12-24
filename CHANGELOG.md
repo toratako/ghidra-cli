@@ -7,6 +7,9 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Require Ghidra 12.1 or newer for both directory installations and standalone
+  JARs. Automatic discovery skips older versions. Explicit selections report
+  the required version before bridge compilation.
 - Reject unusable `GHIDRA_CLI_LAUNCH_TIMEOUT`, `GHIDRA_CLI_CONNECT_DEADLINE`,
   `GHIDRA_CLI_READ_TIMEOUT`, `GHIDRA_CLI_OP_TIMEOUT`, and
   `GHIDRA_CLI_SHUTDOWN_TIMEOUT` values before bridge work instead of silently

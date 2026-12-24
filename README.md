@@ -14,7 +14,8 @@ See [ghidra-cli command tree](docs/tree.md)!
 
 ## Install
 
-Install [Ghidra](https://github.com/NationalSecurityAgency/ghidra/releases) and a compatible full JDK (JDK 25 for Ghidra 12.2, JDK 21 for 12.0 and 12.1) separately.  
+Install [Ghidra](https://github.com/NationalSecurityAgency/ghidra/releases) 12.1 or newer and a full JDK.
+Use JDK 25 or newer with Ghidra 12.2, or JDK 21 or newer with Ghidra 12.1.
 Building the CLI requires a stable Rust toolchain.  
 See [runtime installation](docs/runtime.md#installation) for platform-specific requirements.
 
