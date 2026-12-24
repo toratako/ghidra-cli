@@ -11,7 +11,6 @@ import ghidra.framework.model.DomainFile;
 import ghidra.framework.model.Project;
 import ghidra.framework.model.ProjectData;
 import ghidra.program.model.data.DataTypeManager;
-import ghidra.program.model.listing.DataIterator;
 import ghidra.program.model.listing.FunctionManager;
 import ghidra.program.model.listing.Listing;
 import ghidra.program.model.listing.Program;
@@ -22,6 +21,7 @@ import ghidra.program.model.symbol.SymbolIterator;
 import ghidra.program.model.symbol.SymbolTable;
 import ghidra.program.util.GhidraProgramUtilities;
 import ghidra.util.exception.CancelledException;
+import ghidracli.listing.StringQueries;
 import ghidracli.project.ImportSupport;
 import ghidracli.query.AddressCodec;
 import ghidracli.session.ProgramSession;
@@ -30,9 +30,11 @@ import java.util.Iterator;
 
 public final class ProgramCommands {
   private final ProgramSession session;
+  private final StringQueries stringQueries;
 
-  public ProgramCommands(ProgramSession session) {
+  public ProgramCommands(ProgramSession session, StringQueries stringQueries) {
     this.session = session;
+    this.stringQueries = stringQueries;
   }
 
   public JsonObject handleProgramInfo() {
@@ -188,7 +190,9 @@ public final class ProgramCommands {
     prog.addProperty("type", domainFile.getContentType());
     prog.addProperty("version", domainFile.getVersion());
     prog.addProperty("current", isCurrent);
+    // Unknown until the live program or saved metadata reports them.
     prog.add("analyzed", JsonNull.INSTANCE);
+    prog.add("function_count", JsonNull.INSTANCE);
 
     // Add analysis metadata
     if (isCurrent && session.program() != null) {
@@ -208,15 +212,14 @@ public final class ProgramCommands {
       try {
         java.util.Map<String, String> metadata = domainFile.getMetadata();
         if (metadata != null) {
-          String funcCountStr = metadata.get("# of Functions");
-          int funcCount = 0;
-          if (funcCountStr != null) {
+          String functionCount = metadata.get("# of Functions");
+          if (functionCount != null) {
             try {
-              funcCount = Integer.parseInt(funcCountStr.trim());
+              prog.addProperty("function_count", Integer.parseInt(functionCount.trim()));
             } catch (NumberFormatException ignored) {
+              // Leave an unreadable count unknown.
             }
           }
-          prog.addProperty("function_count", funcCount);
           String analyzed = metadata.get(Program.ANALYZED_OPTION_NAME);
           if (analyzed != null
               && ("true".equalsIgnoreCase(analyzed.trim())
@@ -338,12 +341,7 @@ public final class ProgramCommands {
         symbolCount++;
       }
 
-      int stringCount = 0;
-      DataIterator dataIter = listing.getDefinedData(true);
-      while (dataIter.hasNext()) {
-        session.monitor().checkCancelled();
-        if (dataIter.next().hasStringValue()) stringCount++;
-      }
+      int stringCount = stringQueries.count();
 
       long memorySize = 0;
       int memoryBlockCount = 0;

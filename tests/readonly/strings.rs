@@ -25,6 +25,7 @@ fn unsupported_string_charsets_do_not_become_values() {
             client.list_strings(None, None, None).unwrap()["strings"],
             expected
         );
+        assert_eq!(client.stats().unwrap()["stats"]["strings"], 2);
         assert_eq!(client.find_string("").unwrap()["results"], expected);
         assert_eq!(client.find_string("??...").unwrap()["count"], 1);
         let references = client.string_refs("live".into()).unwrap();
@@ -312,6 +313,7 @@ fn defined_strings_and_references_include_nested_structures_and_arrays() {
             client.find_string("NEST").unwrap()["results"],
             json!(expected)
         );
+        assert_eq!(client.stats().unwrap()["stats"]["strings"], 3);
         let page = client
             .find_string_page("nest", Some(1), Some("_".into()), Some(1))
             .unwrap();

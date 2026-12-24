@@ -575,7 +575,8 @@ Xref rows include native `operand_index`,
 deduplication includes the operand so distinct references stay selectable.
 
 `stats` returns a `stats` object whose `memory_blocks` counts all Program memory
-blocks, including overlays, mapped blocks, and uninitialized blocks.
+blocks, including overlays, mapped blocks, and uninitialized blocks. `strings`
+matches an unfiltered `list_strings`, including nested components.
 
 `import` returns the saved name/path, import/analysis states, and
 `loader_diagnostics`. The CLI retains this receipt under `data.import` and keeps

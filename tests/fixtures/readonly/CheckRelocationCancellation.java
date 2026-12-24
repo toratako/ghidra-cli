@@ -69,9 +69,12 @@ public class CheckRelocationCancellation extends GhidraScript {
       sessionConstructor.setAccessible(true);
       session = sessionConstructor.newInstance(access);
       Class<?> commandsClass = loader.loadClass(prefix + "program.ProgramCommands");
-      var commandsConstructor = commandsClass.getDeclaredConstructor(sessionClass);
+      Class<?> stringsClass = loader.loadClass(prefix + "listing.StringQueries");
+      var commandsConstructor = commandsClass.getDeclaredConstructor(sessionClass, stringsClass);
       commandsConstructor.setAccessible(true);
-      Object commands = commandsConstructor.newInstance(session);
+      Object commands =
+          commandsConstructor.newInstance(
+              session, stringsClass.getDeclaredConstructor(sessionClass).newInstance(session));
       var list = commandsClass.getDeclaredMethod("handleListRelocations");
       list.setAccessible(true);
       try {

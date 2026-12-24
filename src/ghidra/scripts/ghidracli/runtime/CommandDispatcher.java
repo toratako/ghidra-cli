@@ -127,7 +127,7 @@ final class CommandDispatcher {
     listingFlowCommands = new ListingFlowCommands(session);
     typeImportCommands = new TypeImportCommands(session);
     typeArchiveCommands = new TypeArchiveCommands(session);
-    programCommands = new ProgramCommands(session);
+    programCommands = new ProgramCommands(session, stringQueries);
     programContextCommands = new ProgramContextCommands(session);
     programRebaseCommands = new ProgramRebaseCommands(session);
     programExportCommands = new ProgramExportCommands(session);

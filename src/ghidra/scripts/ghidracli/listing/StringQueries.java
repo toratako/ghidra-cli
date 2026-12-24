@@ -103,6 +103,28 @@ public final class StringQueries {
     }
   }
 
+  /** The value, or null when it cannot be read; one bad string must not fail a whole scan. */
+  String readableValue(Data data) throws CancelledException {
+    try {
+      return value(data);
+    } catch (CancelledException cancelled) {
+      throw cancelled;
+    } catch (Exception unreadable) {
+      return null;
+    }
+  }
+
+  /** Count exactly the strings that an unfiltered list returns. */
+  public int count() throws CancelledException {
+    int count = 0;
+    DefinedStrings strings = definedStrings();
+    Data data;
+    while ((data = strings.next()) != null) {
+      if (readableValue(data) != null) count++;
+    }
+    return count;
+  }
+
   JsonArray list(JsonObject args, String pattern) throws CancelledException {
     ListQuery query = new ListQuery(session, args);
     String needle = pattern == null ? "" : pattern.toLowerCase(Locale.ROOT);
@@ -110,16 +132,8 @@ public final class StringQueries {
     DefinedStrings dataIter = definedStrings();
     Data data;
     while (!query.isFull() && (data = dataIter.next()) != null) {
-      String value;
-      try {
-        value = value(data);
-        if (value == null) continue;
-      } catch (CancelledException cancelled) {
-        throw cancelled;
-      } catch (Exception e) {
-        // Keep unreadable string values out of both listing and search.
-        continue;
-      }
+      String value = readableValue(data);
+      if (value == null) continue;
       // Both predicates must pass before consuming the matching-row offset.
       if (!needle.isEmpty() && !value.toLowerCase(Locale.ROOT).contains(needle)) continue;
       if (!query.include(value)) continue;

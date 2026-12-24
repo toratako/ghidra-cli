@@ -155,7 +155,7 @@ public final class SearchCommands {
       StringQueries.DefinedStrings dataIter = stringQueries.definedStrings();
       Data data;
       while ((data = dataIter.next()) != null) {
-        String val = stringQueries.value(data);
+        String val = stringQueries.readableValue(data);
         if (val == null) continue;
         if (!val.toLowerCase(Locale.ROOT).contains(needle)) continue;
 
