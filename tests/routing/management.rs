@@ -835,3 +835,43 @@ fn deletion_preserves_targets_and_receipt_output_in_standalone_and_batch() {
         }
     }
 }
+
+#[test]
+fn unusable_timeout_budgets_fail_before_any_bridge_request() {
+    let bridge = RecordedBridge::new();
+    let batch = bridge.root.path().join("budgets.batch");
+    std::fs::write(&batch, "function list\n").unwrap();
+    let batch = batch.to_str().unwrap();
+    let ordinary = [vec!["function", "list"], vec!["batch", batch]];
+    let mut cases = Vec::new();
+    for variable in [
+        "GHIDRA_CLI_LAUNCH_TIMEOUT",
+        "GHIDRA_CLI_CONNECT_DEADLINE",
+        "GHIDRA_CLI_READ_TIMEOUT",
+        "GHIDRA_CLI_OP_TIMEOUT",
+    ] {
+        cases.extend(ordinary.iter().map(|args| (variable, args.clone())));
+    }
+    cases.push(("GHIDRA_CLI_CONNECT_DEADLINE", vec!["bridge", "ping"]));
+    cases.push(("GHIDRA_CLI_SHUTDOWN_TIMEOUT", vec!["bridge", "stop"]));
+    for (variable, args) in cases {
+        let output = bridge
+            .command()
+            .env(variable, "10m")
+            .args(&args)
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{variable} {args:?}: {output:?}"
+        );
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert!(
+            error["message"].as_str().unwrap().contains(variable),
+            "{error}"
+        );
+        assert!(bridge.requests.lock().unwrap().is_empty(), "{variable}");
+    }
+}

@@ -5,9 +5,9 @@ fn numeric_config_values_persist_as_numbers_and_invalid_updates_preserve_the_fil
     let temp = tempfile::tempdir().unwrap();
     let config_path = temp.path().join("config.yaml");
     std::fs::write(&config_path, "default_program: saved-program\n").unwrap();
-    for (key, input, expected) in [
-        ("default_limit", "0x25", 37),
-        ("launch_timeout_secs", "0240", 240),
+    for (key, input, expected, below_range) in [
+        ("default_limit", "0x25", 37, "-1"),
+        ("launch_timeout_secs", "0240", 240, "0"),
     ] {
         let output = isolated_command(&temp)
             .args(["config", "set", key, input])
@@ -30,9 +30,9 @@ fn numeric_config_values_persist_as_numbers_and_invalid_updates_preserve_the_fil
         );
 
         let original = std::fs::read(&config_path).unwrap();
-        for invalid in ["0x", "18446744073709551616"] {
+        for invalid in ["0x", "18446744073709551616", below_range] {
             let output = isolated_command(&temp)
-                .args(["config", "set", key, invalid])
+                .args(["config", "set", "--", key, invalid])
                 .output()
                 .unwrap();
             assert!(!output.status.success(), "{key}={invalid}: {output:?}");

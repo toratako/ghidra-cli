@@ -32,7 +32,10 @@ pub fn start_bridge(
         .context("Project name cannot be represented as UTF-8")?;
     let scripts_dir = sources::install()?;
 
-    // Resolve discovery paths before spawning the child.
+    // Resolve budgets and discovery paths before spawning the child. Readiness
+    // pings treat every failure as "not ready", including a bad connect budget.
+    let launch_timeout = crate::config::Config::load()?.get_launch_timeout()?;
+    crate::timeout::connect()?;
     let port_file = port_file_path(project_path)?;
     let pid_file = pid_file_path(project_path)?;
 
@@ -114,10 +117,6 @@ pub fn start_bridge(
     // Primary readiness signal: port file present + TCP ping succeeds (robust on
     // Windows, where stdout piped through analyzeHeadless.bat → cmd.exe → java.exe
     // is unreliable). The stdout JSON ready signal is kept only as a fast path.
-    let launch_timeout = crate::config::Config::load()
-        .map(|c| c.get_launch_timeout())
-        .unwrap_or_else(|_| Duration::from_secs(180));
-
     let mut ready_port: Option<u16> = None;
     let check_ready = |remaining: Duration| {
         let signaled = stdout_rx.try_recv().is_ok();

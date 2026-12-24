@@ -1,5 +1,5 @@
-use super::transport::long_op_timeout;
 use super::BridgeClient;
+use crate::timeout;
 use anyhow::Result;
 use serde_json::json;
 
@@ -29,7 +29,7 @@ impl BridgeClient {
         self.send_command_with_timeout(
             "import",
             Some(json!({"binary_path": binary_path, "program": program})),
-            long_op_timeout(),
+            timeout::operation()?,
         )
     }
 
@@ -57,7 +57,7 @@ impl BridgeClient {
         if pending {
             args.insert("pending".into(), json!(true));
         }
-        self.send_command_with_timeout("analysis_run", Some(args.into()), long_op_timeout())
+        self.send_command_with_timeout("analysis_run", Some(args.into()), timeout::operation()?)
     }
 
     pub fn program_context_list(&self) -> Result<serde_json::Value> {
@@ -106,7 +106,7 @@ impl BridgeClient {
         self.send_command_with_timeout(
             "program_rebase",
             Some(json!({"base": base})),
-            long_op_timeout(),
+            timeout::operation()?,
         )
     }
 
@@ -145,7 +145,7 @@ impl BridgeClient {
 
     /// Flush pending changes without restarting the bridge.
     pub fn program_save(&self) -> Result<serde_json::Value> {
-        self.send_command_with_timeout("program_save", None, long_op_timeout())
+        self.send_command_with_timeout("program_save", None, timeout::operation()?)
     }
 
     pub fn program_delete(&self, program: &str) -> Result<serde_json::Value> {

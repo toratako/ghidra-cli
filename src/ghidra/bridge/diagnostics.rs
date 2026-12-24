@@ -124,6 +124,8 @@ pub fn loopback_check() -> Result<()> {
 }
 
 pub fn runtime_check(config: &Config, install: &Installation) -> Result<Value> {
+    // A budget rejected only while stopping would leave the diagnostic bridge running.
+    crate::timeout::shutdown()?;
     let directory = config.get_project_dir()?;
     let work = tempfile::Builder::new()
         .prefix("ghidra-cli-doctor-")
@@ -134,7 +136,7 @@ pub fn runtime_check(config: &Config, install: &Installation) -> Result<Value> {
         &project,
         install,
         &json!({"create_project": true}),
-        Some(config.get_launch_timeout()),
+        Some(config.get_launch_timeout()?),
         None,
     )?;
     let port = super::ensure_bridge_running(&project, install, BridgeStartMode::Project)?;

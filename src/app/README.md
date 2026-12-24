@@ -9,6 +9,9 @@ Rendering dispatch stays in `format/mod.rs`; `human.rs`, `tabular.rs`, and
 `code.rs` own human-readable, table/CSV/TSV, and C/assembly output respectively.
 CLI parsing tests are grouped under `src/cli/tests/`, with shared command-tree
 and target checks in `src/cli/tests.rs`.
+`src/timeout.rs` parses every timeout environment variable for the CLI, bridge,
+and IPC layers. Bridge commands check the shared budgets before starting a bridge
+or importing; the decompiler and shutdown budgets are checked only where used.
 
 | File | Responsibility |
 |------|----------------|

@@ -9,6 +9,7 @@ mod ghidra;
 mod ipc;
 mod query;
 mod terminal;
+mod timeout;
 
 use app::{handle_management_command, run_command};
 use clap::Parser;

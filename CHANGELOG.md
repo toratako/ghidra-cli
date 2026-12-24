@@ -7,6 +7,11 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Reject unusable `GHIDRA_CLI_LAUNCH_TIMEOUT`, `GHIDRA_CLI_CONNECT_DEADLINE`,
+  `GHIDRA_CLI_READ_TIMEOUT`, `GHIDRA_CLI_OP_TIMEOUT`, and
+  `GHIDRA_CLI_SHUTDOWN_TIMEOUT` values before bridge work instead of silently
+  selecting the default, which could be an unbounded wait. Require bridge launch
+  timeouts, including `launch_timeout_secs`, to be at least one second.
 - Include `kind` in `type create struct` results, matching the other `type create`
   commands.
 

@@ -1,15 +1,11 @@
 //! One socket's lifetime, connection retries, and newline framing.
 
+use crate::timeout;
 use anyhow::{Context, Result};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 use tracing::debug;
-
-/// Wall-clock budget for establishing the initial TCP connection, retried with
-/// backoff while the bridge is starting, restarting, or its accept backlog is
-/// momentarily saturated. Override with `GHIDRA_CLI_CONNECT_DEADLINE` (seconds).
-const DEFAULT_CONNECT_DEADLINE_SECS: u64 = 60;
 
 pub(super) struct Connection {
     stream: TcpStream,
@@ -145,15 +141,6 @@ fn read_response_frame(
     }
 }
 
-/// Overall connect budget, from `GHIDRA_CLI_CONNECT_DEADLINE` (min 1s).
-fn connect_deadline() -> Duration {
-    let secs = std::env::var("GHIDRA_CLI_CONNECT_DEADLINE")
-        .ok()
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        .unwrap_or(DEFAULT_CONNECT_DEADLINE_SECS);
-    Duration::from_secs(secs.max(1))
-}
-
 /// A connect error that means "not yet", not "never": the bridge is (re)starting
 /// or its accept backlog is momentarily full. Safe to wait and retry.
 fn is_transient_connect_error(e: &std::io::Error) -> bool {
@@ -170,12 +157,12 @@ fn is_transient_connect_error(e: &std::io::Error) -> bool {
 /// normally succeeds immediately and the wait happens on the read. But during
 /// bridge (re)start or saturated client capacity, connect can
 /// fail transiently; rather than surfacing that as a hard error we retry with
-/// exponential backoff until [`connect_deadline`] elapses. Only pre-send connect
+/// exponential backoff until [`timeout::connect`] elapses. Only pre-send connect
 /// failures are retried — nothing has been written yet — so this stays safe for
 /// non-idempotent commands (rename/comment/patch).
 fn connect_with_retry(addr: &std::net::SocketAddr, deadline: Option<Instant>) -> Result<TcpStream> {
     let started = std::time::Instant::now();
-    let budget = remaining_timeout(deadline, Some(connect_deadline()))?.unwrap();
+    let budget = remaining_timeout(deadline, Some(timeout::connect()?))?.unwrap();
     retry_connect(
         budget,
         |timeout| TcpStream::connect_timeout(addr, timeout),

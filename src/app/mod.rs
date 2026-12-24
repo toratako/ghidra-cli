@@ -48,6 +48,7 @@ pub(super) fn run_command(cli: Cli) -> anyhow::Result<()> {
 
 /// Run a command that requires the bridge.
 fn run_with_bridge(cli: Cli) -> anyhow::Result<()> {
+    crate::timeout::validate_bridge_budgets()?;
     let result = (|| {
         let prepared = if let Commands::Batch(args) = &cli.command {
             let prepared = batch::prepare(

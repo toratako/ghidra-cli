@@ -424,28 +424,11 @@ fn discovery_keys_preserve_non_utf8_project_names() {
 }
 
 #[test]
-fn shutdown_timeout_defaults_and_supports_unbounded_wait() {
-    assert_eq!(
-        parse_shutdown_timeout(None),
-        Some(Duration::from_secs(DEFAULT_SHUTDOWN_TIMEOUT_SECS))
-    );
-    assert_eq!(
-        parse_shutdown_timeout(Some(" 45 ")),
-        Some(Duration::from_secs(45))
-    );
-    assert_eq!(parse_shutdown_timeout(Some("0")), None);
-    assert_eq!(
-        parse_shutdown_timeout(Some("invalid")),
-        Some(Duration::from_secs(DEFAULT_SHUTDOWN_TIMEOUT_SECS))
-    );
-}
-
-#[test]
 fn unrepresentable_shutdown_deadline_fails_before_lifecycle_work() {
     let root = tempfile::tempdir().unwrap();
     let error = stop_bridge_with(
         &root.path().join("project"),
-        parse_shutdown_timeout(Some("18446744073709551615")),
+        Some(Duration::from_secs(u64::MAX)),
         |_| panic!("invalid timeout must not inspect a process"),
         |_, _| panic!("invalid timeout must not send shutdown"),
         std::time::Instant::now,

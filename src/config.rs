@@ -292,13 +292,8 @@ impl Config {
 
     /// Bounded cap for bridge launch readiness. `GHIDRA_CLI_LAUNCH_TIMEOUT`
     /// (seconds) overrides the config value, which overrides the 180s default.
-    pub fn get_launch_timeout(&self) -> std::time::Duration {
-        let secs = std::env::var("GHIDRA_CLI_LAUNCH_TIMEOUT")
-            .ok()
-            .and_then(|s| s.trim().parse::<u64>().ok())
-            .or(self.launch_timeout_secs)
-            .unwrap_or(180);
-        std::time::Duration::from_secs(secs)
+    pub fn get_launch_timeout(&self) -> Result<std::time::Duration> {
+        crate::timeout::launch(self.launch_timeout_secs)
     }
 }
 

@@ -1,4 +1,4 @@
-use super::{parse_secs, BridgeClient};
+use super::BridgeClient;
 use std::io::{BufRead, BufReader, Error, ErrorKind, Write};
 use std::net::TcpListener;
 use std::time::Duration;
@@ -667,23 +667,4 @@ fn invalid_error_detail_is_unknown_before_dispatch_or_selection_update() {
             assert_eq!(selection.observed(), Some(Some("/previous".to_owned())));
         }
     }
-}
-
-#[test]
-fn parse_secs_zero_means_no_timeout() {
-    assert_eq!(parse_secs(Some("0"), 300), None);
-}
-
-#[test]
-fn parse_secs_reads_value() {
-    assert_eq!(parse_secs(Some("12"), 300), Some(Duration::from_secs(12)));
-    assert_eq!(parse_secs(Some("  7 "), 300), Some(Duration::from_secs(7)));
-}
-
-#[test]
-fn parse_secs_falls_back_when_absent_or_garbage() {
-    assert_eq!(parse_secs(None, 42), Some(Duration::from_secs(42)));
-    assert_eq!(parse_secs(Some("nope"), 42), Some(Duration::from_secs(42)));
-    // Fallback default of 0 still means "no timeout".
-    assert_eq!(parse_secs(None, 0), None);
 }

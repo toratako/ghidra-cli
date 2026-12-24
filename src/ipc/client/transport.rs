@@ -7,60 +7,17 @@ use crate::ipc::protocol::{
     BridgeCommandError, BridgeJob, BridgeOutcomeUnknownError, BridgeRequest, BridgeResponse,
     BridgeTimeoutError,
 };
+use crate::timeout;
 use anyhow::Result;
 use connection::Connection;
 use serde_json::json;
 use std::time::{Duration, Instant};
 use tracing::debug;
 
-/// Default socket read timeout for short, interactive commands, in seconds.
-///
-/// Ghidra program access is serialized through the bridge's explicit job queue,
-/// so a command that arrives while another is in flight waits its turn while
-/// control requests remain responsive. This budget must therefore be generous
-/// enough to outlast whatever is ahead of it. Override with
-/// `GHIDRA_CLI_READ_TIMEOUT` (seconds); `0` means block indefinitely.
-const DEFAULT_READ_TIMEOUT_SECS: u64 = 300;
-
-/// Interpret a seconds string into an optional [`Duration`]: `0` means "no
-/// timeout" (`None`), and an absent/unparseable value falls back to `default`.
-fn parse_secs(raw: Option<&str>, default: u64) -> Option<Duration> {
-    let secs = raw
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        .unwrap_or(default);
-    (secs > 0).then(|| Duration::from_secs(secs))
-}
-
-/// Parse a seconds-valued env var into an optional [`Duration`], where `0` means
-/// "no timeout" (`None`) and an unset/invalid value falls back to `default`.
-fn secs_env(var: &str, default: u64) -> Option<Duration> {
-    parse_secs(std::env::var(var).ok().as_deref(), default)
-}
-
-/// Read timeout for short, interactive commands. `None` blocks indefinitely.
-fn default_read_timeout() -> Option<Duration> {
-    secs_env("GHIDRA_CLI_READ_TIMEOUT", DEFAULT_READ_TIMEOUT_SECS)
-}
-
-/// Read timeout for long-running operations (analyze/import of large binaries).
-///
-/// `None` means block until the bridge responds or the connection drops — these
-/// ops can legitimately exceed any fixed cap. Power users can impose a ceiling
-/// via `GHIDRA_CLI_OP_TIMEOUT` (seconds); `0` or unset means unbounded.
-pub(super) fn long_op_timeout() -> Option<Duration> {
-    match std::env::var("GHIDRA_CLI_OP_TIMEOUT")
-        .ok()
-        .and_then(|s| s.trim().parse::<u64>().ok())
-    {
-        Some(0) | None => None,
-        Some(secs) => Some(Duration::from_secs(secs)),
-    }
-}
-
 impl BridgeClient {
     /// Send a command to the bridge and return the result.
     ///
-    /// Uses [`DEFAULT_READ_TIMEOUT_SECS`] for the response wait — suitable for short,
+    /// Uses [`timeout::read`] for the response wait — suitable for short,
     /// interactive commands. Long-running ops should use
     /// [`Self::send_command_with_timeout`] with an unbounded read timeout.
     pub fn send_command(
@@ -68,7 +25,7 @@ impl BridgeClient {
         command: &str,
         args: Option<serde_json::Value>,
     ) -> Result<serde_json::Value> {
-        self.send_command_with_timeout(command, args, default_read_timeout())
+        self.send_command_with_timeout(command, args, timeout::read()?)
     }
 
     /// Send a command with an explicit socket read timeout.

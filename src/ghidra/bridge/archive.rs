@@ -1,8 +1,6 @@
 //! Closed-project GAR workflows. The bootstrap owns Ghidra's lock through publication.
 
-use super::{
-    acquire_lifecycle_lock, import, shutdown_deadline, shutdown_timeout, stop_bridge_then,
-};
+use super::{acquire_lifecycle_lock, import, shutdown_deadline, stop_bridge_then};
 use crate::ghidra::installation::Installation;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
@@ -52,7 +50,7 @@ pub fn archive_project(
             !parent.starts_with(dunce::canonicalize(&paths.data)?),
             "Archive output must be outside the project's .rep directory"
         );
-        stop_bridge_then(&project, shutdown_timeout(), || {
+        stop_bridge_then(&project, crate::timeout::shutdown()?, || {
             bootstrap(&project, &output, "archive", installation)
         })
     })();
@@ -67,7 +65,7 @@ pub fn restore_project(
     let mut project = std::path::absolute(project)?;
     let mut archive = std::path::absolute(archive)?;
     let result = (|| {
-        let deadline = shutdown_deadline(std::time::Instant::now(), shutdown_timeout())?;
+        let deadline = shutdown_deadline(std::time::Instant::now(), crate::timeout::shutdown()?)?;
         anyhow::ensure!(
             archive.is_file(),
             "Archive is not a file: {}",

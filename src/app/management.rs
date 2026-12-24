@@ -110,7 +110,7 @@ fn start_bridge_result(
     )
 }
 
-/// Validate the replacement runtime before shutting down the existing bridge.
+/// Validate the replacement runtime and its budgets before shutting down the existing bridge.
 fn handle_bridge_restart(
     project: Option<String>,
     program: Option<String>,
@@ -121,6 +121,7 @@ fn handle_bridge_restart(
     let project_path = resolve_project_path(&project, &config)?;
     let installation = config.get_ghidra_installation()?;
     bridge::resolve_launch_jdk(&installation, config.get_java_home())?;
+    config.get_launch_timeout()?;
     let mode = bridge_start_mode(program.or(config.default_program));
 
     output.progress("Stopping bridge...");

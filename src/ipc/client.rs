@@ -81,6 +81,8 @@ impl BridgeClient {
     }
 
     pub(crate) fn ping_with_deadline(&self, deadline: Instant) -> Result<bool> {
+        // A bad connect budget says nothing about whether the bridge responds.
+        crate::timeout::connect()?;
         match self.send_command_with_deadline("ping", None, Some(deadline)) {
             Ok(_) => Ok(true),
             Err(_) => Ok(false),

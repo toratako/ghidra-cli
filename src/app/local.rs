@@ -52,11 +52,12 @@ pub(super) fn handle_config_command(
                     "default_program" => config.default_program = Some(value),
                     "default_project" => config.default_project = Some(value),
                     "launch_timeout_secs" => {
-                        let timeout = cli::numeric::parse::<u64>(&value).map_err(|reason| {
-                            GhidraError::ConfigError(format!(
-                                "Invalid launch timeout value: {reason}"
-                            ))
-                        })?;
+                        let timeout = cli::numeric::ranged::<u64>(&value, 1, u64::MAX as i128)
+                            .map_err(|reason| {
+                                GhidraError::ConfigError(format!(
+                                    "Invalid launch timeout value: {reason}"
+                                ))
+                            })?;
                         config.launch_timeout_secs = Some(timeout);
                     }
                     "default_limit" => {

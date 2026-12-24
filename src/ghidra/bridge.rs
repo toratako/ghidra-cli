@@ -5,6 +5,7 @@
 //! to execute commands. No intermediate daemon process is needed.
 
 use crate::ghidra::installation::Installation;
+use crate::timeout;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -39,21 +40,6 @@ pub enum BridgeStartMode {
     Process { program_name: String },
     /// Open the project without loading a specific program
     Project,
-}
-
-/// Budget for requesting shutdown and letting Ghidra drain accepted jobs and
-/// close the project. Expiry preserves the live process and its project state.
-const DEFAULT_SHUTDOWN_TIMEOUT_SECS: u64 = 300;
-
-fn parse_shutdown_timeout(raw: Option<&str>) -> Option<Duration> {
-    let seconds = raw
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .unwrap_or(DEFAULT_SHUTDOWN_TIMEOUT_SECS);
-    (seconds > 0).then(|| Duration::from_secs(seconds))
-}
-
-fn shutdown_timeout() -> Option<Duration> {
-    parse_shutdown_timeout(std::env::var("GHIDRA_CLI_SHUTDOWN_TIMEOUT").ok().as_deref())
 }
 
 fn shutdown_deadline(
@@ -433,7 +419,7 @@ pub(crate) fn start_bridge_with_java(
 
 /// Stop the bridge for a project.
 pub fn stop_bridge(project_path: &Path) -> Result<()> {
-    stop_bridge_with_timeout(project_path, shutdown_timeout())
+    stop_bridge_with_timeout(project_path, timeout::shutdown()?)
 }
 
 fn stop_bridge_with_timeout(project_path: &Path, timeout: Option<Duration>) -> Result<()> {
@@ -471,7 +457,7 @@ pub fn delete_project(project_path: &Path, installation: &Installation) -> Resul
         _ => absolute,
     };
     super::project::validate_project_path(&project)?;
-    stop_bridge_then(&project, shutdown_timeout(), || {
+    stop_bridge_then(&project, timeout::shutdown()?, || {
         let Some(paths) = super::project::ProjectPaths::new(&project) else {
             return Ok(false);
         };
