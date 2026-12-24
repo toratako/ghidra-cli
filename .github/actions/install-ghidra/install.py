@@ -28,7 +28,7 @@ def extract_archive(archive, destination, expected_sha256):
 
 
 def main():
-    release = json.loads(Path(__file__).with_name("release.json").read_text())
+    release = json.loads(os.environ["GHIDRA_RELEASE_JSON"])
     install = Path(os.environ["GHIDRA_INSTALL_DIR"])
     install.parent.mkdir(parents=True, exist_ok=True)
     url = (

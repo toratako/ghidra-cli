@@ -68,14 +68,20 @@ branch. Tagged releases call the same audit before building or publishing
 artifacts. Known vulnerabilities and audit errors fail the job; informational
 warnings remain in the logs for review. No advisories are ignored.
 
-CI installs a pinned official distribution through the shared
-[install action](../.github/actions/install-ghidra/action.yml), selects it with
-`GHIDRA_INSTALL_DIR`, and caches only that installation (including macOS native
-tools). Update its [release manifest](../.github/actions/install-ghidra/release.json)
-with the version, asset filename, and official SHA-256 together. Cache keys include
-the release, runner OS/architecture, and installer/native-build sources.
+The shared [install action](../.github/actions/install-ghidra/action.yml) selects
+the JDK and Ghidra distribution together. Test and release jobs use Ghidra 12.2
+with JDK 25 on all three platforms. The Linux compatibility job also checks
+bridge startup, types, and scripts on Ghidra 12.1.4 with JDK 21.
+The action sets `GHIDRA_INSTALL_DIR` and caches the installation, including
+macOS native tools, by release, OS, architecture, and installer sources.
 Archive extraction tests run on all three native platforms to verify timestamps,
 Unix executable permissions, and checksum failure before extraction.
+
+The [upstream release check](../.github/workflows/ghidra-release.yml) fails
+weekly if the latest stable Ghidra tag differs from the primary pin. Review the
+upstream requirements and update the version, JDK, asset filename, and official
+SHA-256 together in the [release manifest](../.github/actions/install-ghidra/release.json).
+Keep the compatibility entry on the oldest supported minor series.
 
 The `standalone-jar` CI job runs `standalone_jar_tests` on Linux, Windows, and
 macOS. The suite builds the official default JAR from the selected distribution

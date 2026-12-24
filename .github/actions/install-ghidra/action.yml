@@ -1,24 +1,39 @@
 name: Install Ghidra for CI
 description: Cache a pinned official Ghidra release and its native tools
+inputs:
+  release:
+    description: Release to install from release.json (primary or compatibility)
+    default: primary
 runs:
   using: composite
   steps:
     - name: Select Ghidra release
       id: release
+      env:
+        GHIDRA_RELEASE: ${{ inputs.release }}
       shell: python
       run: |
         import json
         import os
         from pathlib import Path
 
-        release = json.loads((Path(os.environ["GITHUB_ACTION_PATH"]) / "release.json").read_text())
+        manifest = Path(os.environ["GITHUB_ACTION_PATH"]) / "release.json"
+        release = json.loads(manifest.read_text())[os.environ["GHIDRA_RELEASE"]]
         version = release["version"]
         install = Path(os.environ["RUNNER_TEMP"]) / f"ghidra_{version}_PUBLIC"
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print(f"manifest={json.dumps(release)}", file=output)
+            print(f"jdk={release['jdk']}", file=output)
             print(f"version={version}", file=output)
             print(f"path={install}", file=output)
         with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
             print(f"GHIDRA_INSTALL_DIR={install}", file=output)
+
+    - name: Install JDK ${{ steps.release.outputs.jdk }}
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+      with:
+        distribution: temurin
+        java-version: ${{ steps.release.outputs.jdk }}
 
     - name: Cache Ghidra installation
       id: cache
@@ -29,6 +44,8 @@ runs:
 
     - name: Download and extract Ghidra
       if: steps.cache.outputs.cache-hit != 'true'
+      env:
+        GHIDRA_RELEASE_JSON: ${{ steps.release.outputs.manifest }}
       shell: python
       run: |
         import os
