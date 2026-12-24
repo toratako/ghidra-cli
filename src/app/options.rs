@@ -4,7 +4,7 @@ mod target;
 use crate::cli::Commands;
 
 pub(super) use query::{extract_query_options, query_fetch_support, validate_query_bounds};
-pub(super) use target::{extract_program_from_command, extract_project_from_command};
+pub(super) use target::command_target;
 
 /// Determines if a command requires the bridge to be running.
 pub(super) fn requires_bridge(command: &Commands) -> bool {

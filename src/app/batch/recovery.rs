@@ -181,8 +181,9 @@ fn same_project(
         .all(|line| {
             let cli = &line.cli;
             let dir = cli.projects_dir.as_ref().or(projects_dir.as_ref()).cloned();
-            let target =
-                options::extract_project_from_command(&cli.command).or_else(|| cli.project.clone());
+            let target = options::command_target(&cli.command)
+                .project
+                .or_else(|| cli.project.clone());
             let path = match target {
                 Some(target) => project::load_config(&dir)
                     .and_then(|config| project::resolve_project_path(&Some(target), &config)),
