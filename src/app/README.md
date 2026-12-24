@@ -31,7 +31,7 @@ or importing; the decompiler and shutdown budgets are checked only where used.
 | `import/options.rs` | Validate and construct loader options for both batch preflight and execution |
 | `import/progress.rs` | Retain import checkpoints and enrich failures with loader evidence and recovery guidance |
 | `result.rs` | Carry execution results with their residual queries, declare result shapes, retain context/page metadata, and apply queries to produce the common result value |
-| `output.rs` | Render common results for standalone/batch/management output and route C-only decompiler diagnostics to stderr |
+| `output.rs`, `output/human.rs` | Render common results for standalone/batch/management output and route C-only decompiler diagnostics to stderr; human-readable layouts for structured results |
 | `management.rs` | Bridge lifecycle, `job list/get/result/cancel`, and explicit save without auto-start |
 | `recovery.rs` | Unknown-outcome job recovery with resolved project paths and shared shell quoting |
 | `installation.rs` | Doctor command |

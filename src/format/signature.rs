@@ -60,7 +60,7 @@ fn format_variable(var: &Value, output: &mut String) {
 
 #[cfg(test)]
 mod tests {
-    use crate::format::{DefaultFormatter, Formatter, OutputFormat};
+    use crate::format::{format_rows, OutputFormat};
     use serde_json::json;
 
     #[test]
@@ -80,7 +80,7 @@ mod tests {
                 json!({"name": "thunk", "signature_details": details}),
                 json!({"signature_details": details}),
             ] {
-                let output = DefaultFormatter.format(&[response], format).unwrap();
+                let output = format_rows(&[response], format).unwrap();
                 assert!(output.contains(
                     "Program signature: source=USER_DEFINED storage=dynamic variadic=false"
                 ));
@@ -92,7 +92,7 @@ mod tests {
                 assert!(!output.contains("signature_details="));
                 assert_eq!(output.matches("Program signature:").count(), 1);
             }
-            let output = DefaultFormatter.format(&[json!({"signature_details": {
+            let output = format_rows(&[json!({"signature_details": {
                 "source": "DEFAULT", "storage_mode": "custom", "variadic": true,
                 "return": {"type": "void", "size": 0, "storage": "<VOID>", "forced_indirect": false},
                 "params": []

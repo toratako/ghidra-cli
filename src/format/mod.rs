@@ -1,6 +1,5 @@
 pub use crate::cli::OutputFormat;
 use crate::error::Result;
-use serde::Serialize;
 use serde_json::Value as JsonValue;
 
 mod code;
@@ -18,34 +17,26 @@ pub(crate) use decompile::format_decompile_warning;
 use human::{format_compact, format_full, format_minimal};
 use tabular::{format_csv, format_table};
 
-pub trait Formatter {
-    fn format<T: Serialize>(&self, data: &[T], format: OutputFormat) -> Result<String>;
-}
-
-pub struct DefaultFormatter;
-
-impl Formatter for DefaultFormatter {
-    fn format<T: Serialize>(&self, data: &[T], format: OutputFormat) -> Result<String> {
-        match format {
-            OutputFormat::Json => serde_json::to_string_pretty(data).map_err(|e| e.into()),
-            OutputFormat::JsonCompact => serde_json::to_string(data).map_err(|e| e.into()),
-            OutputFormat::JsonStream => {
-                let mut result = String::new();
-                for item in data {
-                    let json = serde_json::to_string(item)?;
-                    result.push_str(&json);
-                    result.push('\n');
-                }
-                Ok(result)
+/// Render prepared result rows; a single object is passed as one row.
+pub fn format_rows(rows: &[JsonValue], format: OutputFormat) -> Result<String> {
+    match format {
+        OutputFormat::Json => Ok(serde_json::to_string_pretty(rows)?),
+        OutputFormat::JsonCompact => Ok(serde_json::to_string(rows)?),
+        OutputFormat::JsonStream => {
+            let mut result = String::new();
+            for row in rows {
+                result.push_str(&serde_json::to_string(row)?);
+                result.push('\n');
             }
-            OutputFormat::Table => format_table(data),
-            OutputFormat::Csv => format_csv(data, ','),
-            OutputFormat::Tsv => format_csv(data, '\t'),
-            OutputFormat::Compact => format_compact(data),
-            OutputFormat::Full => format_full(data),
-            OutputFormat::Minimal => format_minimal(data),
-            OutputFormat::C | OutputFormat::Asm => format_code(data, format),
+            Ok(result)
         }
+        OutputFormat::Table => Ok(format_table(rows)),
+        OutputFormat::Csv => format_csv(rows, b','),
+        OutputFormat::Tsv => format_csv(rows, b'\t'),
+        OutputFormat::Compact => Ok(format_compact(rows)),
+        OutputFormat::Full => Ok(format_full(rows)),
+        OutputFormat::Minimal => Ok(format_minimal(rows)),
+        OutputFormat::C | OutputFormat::Asm => format_code(rows, format),
     }
 }
 

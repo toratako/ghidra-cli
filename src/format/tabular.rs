@@ -1,7 +1,6 @@
 use super::format_json_value;
 use crate::error::Result;
 use comfy_table::{presets::UTF8_FULL, Table};
-use serde::Serialize;
 use serde_json::Value as JsonValue;
 use std::collections::HashSet;
 
@@ -22,65 +21,29 @@ fn column_keys(rows: &[JsonValue]) -> Vec<String> {
     keys
 }
 
-pub(super) fn format_table<T: Serialize>(data: &[T]) -> Result<String> {
-    if data.is_empty() {
-        return Ok("No results".to_string());
+pub(super) fn format_table(rows: &[JsonValue]) -> String {
+    if rows.is_empty() {
+        return "No results".to_string();
     }
-
-    // Convert to JSON values to inspect structure
-    let json_data: Vec<JsonValue> = data
-        .iter()
-        .map(serde_json::to_value)
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-
-    if json_data.is_empty() {
-        return Ok("No results".to_string());
-    }
-
-    let keys = column_keys(&json_data);
+    let keys = column_keys(rows);
     if keys.is_empty() {
-        return Ok(format!("{} results", data.len()));
+        return format!("{} results", rows.len());
     }
 
     let mut table = Table::new();
     table.load_style(UTF8_FULL);
-
-    // Add header
     table.set_header(&keys);
-
-    // Add rows
-    for item in &json_data {
-        if let JsonValue::Object(map) = item {
-            let row: Vec<String> = keys
-                .iter()
-                .map(|k| {
-                    map.get(k)
-                        .map(format_json_value)
-                        .unwrap_or_else(|| "".to_string())
-                })
-                .collect();
-            table.add_row(row);
-        }
+    for row in rows.iter().filter_map(JsonValue::as_object) {
+        table.add_row(
+            keys.iter()
+                .map(|key| row.get(key).map(format_json_value).unwrap_or_default()),
+        );
     }
-
-    Ok(table.to_string())
+    table.to_string()
 }
 
-pub(super) fn format_csv<T: Serialize>(data: &[T], delimiter: char) -> Result<String> {
-    if data.is_empty() {
-        return Ok(String::new());
-    }
-
-    let json_data: Vec<JsonValue> = data
-        .iter()
-        .map(serde_json::to_value)
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-
-    if json_data.is_empty() {
-        return Ok(String::new());
-    }
-
-    let keys = column_keys(&json_data);
+pub(super) fn format_csv(rows: &[JsonValue], delimiter: u8) -> Result<String> {
+    let keys = column_keys(rows);
     if keys.is_empty() {
         return Ok(String::new());
     }
@@ -88,17 +51,14 @@ pub(super) fn format_csv<T: Serialize>(data: &[T], delimiter: char) -> Result<St
     // Cell rendering owns array/object representation; the CSV writer owns
     // quoting (including headers and a single empty cell) and record framing.
     let mut writer = csv::WriterBuilder::new()
-        .delimiter(delimiter as u8)
+        .delimiter(delimiter)
         .from_writer(Vec::new());
     writer.write_record(&keys).map_err(std::io::Error::other)?;
-
-    for item in &json_data {
-        if let JsonValue::Object(map) = item {
-            let row = keys
-                .iter()
-                .map(|key| map.get(key).map(format_csv_value).unwrap_or_default());
-            writer.write_record(row).map_err(std::io::Error::other)?;
-        }
+    for row in rows.iter().filter_map(JsonValue::as_object) {
+        let cells = keys
+            .iter()
+            .map(|key| row.get(key).map(format_csv_value).unwrap_or_default());
+        writer.write_record(cells).map_err(std::io::Error::other)?;
     }
 
     let bytes = writer.into_inner().map_err(|error| error.into_error())?;

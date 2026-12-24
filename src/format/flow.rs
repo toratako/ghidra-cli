@@ -177,7 +177,7 @@ fn cfg(value: &Value, output: &mut String, full: bool) {
 
 #[cfg(test)]
 mod tests {
-    use crate::format::{DefaultFormatter, Formatter, OutputFormat};
+    use crate::format::{format_rows, OutputFormat};
     use serde_json::json;
 
     #[test]
@@ -207,9 +207,7 @@ mod tests {
             "warnings": [{"source": "decompiler", "address": "0x1001", "message": "test warning"}]
         });
         for format in [OutputFormat::Compact, OutputFormat::Full] {
-            let output = DefaultFormatter
-                .format(std::slice::from_ref(&result), format)
-                .unwrap();
+            let output = format_rows(std::slice::from_ref(&result), format).unwrap();
             for expected in [
                 "Instruction CFG: parser (0x1000)",
                 "Result: capture-1 (IDs scoped to this result)",
@@ -229,9 +227,7 @@ mod tests {
                 assert!(output.contains(expected), "missing {expected}:\n{output}");
             }
         }
-        let json = DefaultFormatter
-            .format(std::slice::from_ref(&result), OutputFormat::JsonCompact)
-            .unwrap();
+        let json = format_rows(std::slice::from_ref(&result), OutputFormat::JsonCompact).unwrap();
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&json).unwrap(),
             json!([result])
@@ -275,9 +271,7 @@ mod tests {
                 "output": {"complete": false, "reasons": ["max_nodes"]}}
         });
         for format in [OutputFormat::Compact, OutputFormat::Full] {
-            let output = DefaultFormatter
-                .format(std::slice::from_ref(&result), format)
-                .unwrap();
+            let output = format_rows(std::slice::from_ref(&result), format).unwrap();
             for expected in [
                 "Scan: complete  Output: INCOMPLETE",
                 "reasons=[max_nodes]",

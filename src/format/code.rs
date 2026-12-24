@@ -1,15 +1,10 @@
 use super::{decompile, format_json_value, OutputFormat};
 use crate::error::Result;
-use serde::Serialize;
 use serde_json::Value as JsonValue;
 
-pub(super) fn format_code<T: Serialize>(data: &[T], format: OutputFormat) -> Result<String> {
-    let rows = data
-        .iter()
-        .map(serde_json::to_value)
-        .collect::<std::result::Result<Vec<_>, _>>()?;
+pub(super) fn format_code(rows: &[JsonValue], format: OutputFormat) -> Result<String> {
     let mut output = String::new();
-    for row in &rows {
+    for row in rows {
         match format {
             OutputFormat::C if row.get("code").and_then(JsonValue::as_str).is_some() => {
                 output.push_str(&decompile::format_code(
@@ -47,7 +42,7 @@ pub(super) fn format_code<T: Serialize>(data: &[T], format: OutputFormat) -> Res
             }
             // Preserve the existing single JSON document for unrelated result
             // shapes (or projections that removed the code fields).
-            _ => return serde_json::to_string_pretty(&rows).map_err(Into::into),
+            _ => return serde_json::to_string_pretty(rows).map_err(Into::into),
         }
         if !output.ends_with('\n') {
             output.push('\n');

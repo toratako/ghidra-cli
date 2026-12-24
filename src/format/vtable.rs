@@ -175,7 +175,7 @@ fn pointer(value: &Value, output: &mut String, full: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::format::{DefaultFormatter, Formatter, OutputFormat};
+    use crate::format::{format_rows, OutputFormat};
     use serde_json::json;
 
     #[test]
@@ -205,9 +205,7 @@ mod tests {
             } else {
                 OutputFormat::Compact
             };
-            let text = DefaultFormatter
-                .format(std::slice::from_ref(&value), format)
-                .unwrap();
+            let text = format_rows(std::slice::from_ref(&value), format).unwrap();
             for expected in [
                 "Vtable: 0x4000 (itanium, absolute)",
                 "requested=4 read=3 [INCOMPLETE]",

@@ -41,7 +41,7 @@ pub(super) fn format_details(details: &Value, output: &mut String) {
 
 #[cfg(test)]
 mod tests {
-    use crate::format::{DefaultFormatter, Formatter, OutputFormat};
+    use crate::format::{format_rows, OutputFormat};
     use serde_json::json;
 
     #[test]
@@ -59,7 +59,7 @@ mod tests {
                 json!({"name": "thunk", "frame_details": details}),
                 json!({"frame_details": details}),
             ] {
-                let rendered = DefaultFormatter.format(&[response], format).unwrap();
+                let rendered = format_rows(&[response], format).unwrap();
                 assert!(rendered.contains("Saved stack frame: size=12 local=8 parameters=4"));
                 assert!(rendered.contains("Metadata owner: callee (0x1000)"));
                 assert!(rendered.contains("Parameter offset: 4; return-address offset: 0"));
@@ -78,9 +78,8 @@ mod tests {
             json!({"address": "0x1000", "before": null, "after": {"name": "count"}}),
             json!({"address": "0x1000", "call_site": "0x1010", "override": null}),
         ] {
-            let rendered = DefaultFormatter
-                .format(&[&response], OutputFormat::Compact)
-                .unwrap();
+            let rendered =
+                format_rows(std::slice::from_ref(&response), OutputFormat::Compact).unwrap();
             for field in ["database", "before", "override"] {
                 if response.get(field).is_some() {
                     assert!(rendered.contains(&format!("{field}=null")), "{rendered}");
