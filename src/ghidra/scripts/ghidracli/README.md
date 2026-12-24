@@ -266,7 +266,7 @@ another consumer or terminate its checkout.
 | [`MemoryCommands`](memory/MemoryCommands.java), [`MemoryPatch`](memory/MemoryPatch.java), [`MemoryReads`](memory/MemoryReads.java) | Current/original byte reads, shared iterative mapped-byte resolution and preservation checks for byte edits |
 | [`AnalysisCommands`](analysis/AnalysisCommands.java) | Full/range/pending analysis dispatch and typed analyzer configuration |
 | [`ScriptCommands`](script/ScriptCommands.java), [`ArtifactManifest`](script/ArtifactManifest.java) | Script compilation/execution and output-artifact validation |
-| [`AddressCodec`](query/AddressCodec.java), [`AddressResolver`](query/AddressResolver.java), [`IntegerLiteral`](query/IntegerLiteral.java), [`FunctionQueries`](function/FunctionQueries.java), [`NameSuggestions`](query/NameSuggestions.java) | Explicit address syntax/formatting, integer spelling, shared lookup and diagnostics; no handler-to-handler dependencies |
+| [`AddressCodec`](query/AddressCodec.java), [`AddressResolver`](query/AddressResolver.java), [`IntegerLiteral`](query/IntegerLiteral.java), [`HexBytes`](query/HexBytes.java), [`FunctionQueries`](function/FunctionQueries.java), [`NameSuggestions`](query/NameSuggestions.java) | Explicit address syntax/formatting, integer and byte-sequence spelling, shared lookup and diagnostics; no handler-to-handler dependencies |
 | [`CallReferences`](analysis/CallReferences.java) | Shared call-site validation, endpoint resolution, and incoming/outgoing enumeration for all call graphs |
 
 Handlers construct domain results; the dispatcher adds the wire envelope.

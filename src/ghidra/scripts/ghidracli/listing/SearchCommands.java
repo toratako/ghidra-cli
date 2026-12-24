@@ -28,6 +28,7 @@ import ghidra.util.task.TaskMonitor;
 import ghidracli.memory.MemoryReads;
 import ghidracli.query.AddressCodec;
 import ghidracli.query.AddressResolver;
+import ghidracli.query.HexBytes;
 import ghidracli.query.ListQuery;
 import ghidracli.session.ProgramSession;
 import java.lang.reflect.InvocationTargetException;
@@ -206,16 +207,7 @@ public final class SearchCommands {
 
     try {
       long limit = ListQuery.pageArgument(args, "limit");
-      String hexClean = hexPattern.replace("0x", "").replace(" ", "");
-      if (hexClean.isEmpty() || (hexClean.length() % 2) != 0 || !hexClean.matches("[0-9a-fA-F]+")) {
-        return errorResult("Hex pattern must contain non-empty complete byte pairs");
-      }
-      byte[] searchBytes = new byte[hexClean.length() / 2];
-      for (int i = 0; i < searchBytes.length; i++) {
-        searchBytes[i] = (byte) Integer.parseInt(hexClean.substring(i * 2, i * 2 + 2), 16);
-      }
-
-      return searchMemory(searchBytes, limit, null);
+      return searchMemory(HexBytes.parse(hexPattern), limit, null);
     } catch (Exception e) {
       return failureResult("Failed to find bytes", e);
     }

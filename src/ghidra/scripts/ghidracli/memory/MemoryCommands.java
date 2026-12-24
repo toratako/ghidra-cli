@@ -11,6 +11,7 @@ import ghidra.program.model.mem.MemoryBlock;
 import ghidracli.protocol.JsonProtocol;
 import ghidracli.query.AddressCodec;
 import ghidracli.query.AddressResolver;
+import ghidracli.query.HexBytes;
 import ghidracli.session.ProgramSession;
 import java.util.Arrays;
 
@@ -39,17 +40,7 @@ public final class MemoryCommands {
       Address addr = addressResolver.resolveAddress(addressStr);
       if (addr == null) return errorResult("Invalid address: " + addressStr);
 
-      String hexClean = hexData.replace("0x", "").replace(" ", "");
-      if (hexClean.isEmpty() || (hexClean.length() % 2) != 0 || !hexClean.matches("[0-9a-fA-F]+")) {
-        return errorResult(
-            "Hex data must contain complete byte pairs (two hex digits per byte); "
-                + "provide non-empty, even-length hex data");
-      }
-      byte[] patchData = new byte[hexClean.length() / 2];
-      for (int i = 0; i < patchData.length; i++) {
-        patchData[i] = (byte) Integer.parseInt(hexClean.substring(i * 2, i * 2 + 2), 16);
-      }
-
+      byte[] patchData = HexBytes.parse(hexData);
       MemoryPatch.write(session, addr, patchData);
 
       JsonObject result = new JsonObject();

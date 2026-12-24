@@ -276,6 +276,10 @@ const SOURCES: &[(&str, &str)] = &[
         include_str!("../scripts/ghidracli/query/AddressResolver.java"),
     ),
     (
+        "ghidracli/query/HexBytes.java",
+        include_str!("../scripts/ghidracli/query/HexBytes.java"),
+    ),
+    (
         "ghidracli/query/IntegerLiteral.java",
         include_str!("../scripts/ghidracli/query/IntegerLiteral.java"),
     ),

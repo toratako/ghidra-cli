@@ -208,7 +208,9 @@ fn test_patch_odd_hex_length() {
     let before_instruction = disasm();
     let before_memory = memory();
     let before_map = client.send_command("memory_block_list", None).unwrap();
-    for hex in ["909", "0x9", "", "0x", "  ", "ZZ", "+1"] {
+    for hex in [
+        "909", "0x9", "", "0x", "  ", "ZZ", "+1", "90x0", "900x90", "9 0",
+    ] {
         let error = client.memory_write(&address, hex).unwrap_err();
         assert!(
             error.to_string().contains("complete byte pairs"),

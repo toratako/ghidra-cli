@@ -11,6 +11,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   from compiling, and document its JDK 25 requirement.
 - Remove compiled output for failed and inline Java scripts on Ghidra 12.2 so
   stale helper classes cannot be loaded by later runs.
+- Reject `0x` inside byte sequences in `memory write` and `find bytes`, such as
+  `de0xad`, instead of dropping it and using different bytes.
 - Report the exception type when a native failure has no message, and retain
   structured error details from failures inside command handlers.
 - Name the unreadable directory when `script list` cannot read it.
