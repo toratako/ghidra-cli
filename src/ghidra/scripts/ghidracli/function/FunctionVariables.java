@@ -52,11 +52,11 @@ public final class FunctionVariables {
   }
 
   public Decompilation decompile(Function function, JsonObject args) throws Exception {
-    DecompileResults results = session.decompile(function, getDecompileTimeoutArg(args));
+    int timeoutSecs = getDecompileTimeoutArg(args);
+    DecompileResults results = session.decompile(function, timeoutSecs);
     if (!results.decompileCompleted()) {
-      String reason = results.isTimedOut() ? "Decompilation timed out" : "Decompilation failed";
       throw new IllegalStateException(
-          reason + " for " + function.getName() + ": " + results.getErrorMessage());
+          FunctionQueries.decompileFailure(results, function, timeoutSecs));
     }
     HighFunction high = results.getHighFunction();
     if (high == null)

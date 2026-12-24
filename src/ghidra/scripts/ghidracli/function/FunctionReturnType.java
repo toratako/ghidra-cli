@@ -43,8 +43,7 @@ final class FunctionReturnType {
 
     DecompileResults results = session.decompile(function, timeoutSecs);
     if (!results.decompileCompleted()) {
-      String reason = results.isTimedOut() ? "Decompilation timed out" : "Decompilation failed";
-      throw cannotPreserve(reason + ": " + results.getErrorMessage());
+      throw cannotPreserve(FunctionQueries.decompileFailure(results, function, timeoutSecs));
     }
     HighFunction high = results.getHighFunction();
     if (high == null) throw cannotPreserve("Decompiler returned no high-level function");

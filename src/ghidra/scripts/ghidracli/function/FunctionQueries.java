@@ -3,6 +3,7 @@ package ghidracli.function;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import ghidra.app.decompiler.DecompileResults;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.data.DataType;
 import ghidra.program.model.listing.Function;
@@ -103,6 +104,33 @@ public final class FunctionQueries {
     }
 
     return funcData;
+  }
+
+  /** Explain an incomplete decompilation; Ghidra may not supply a diagnostic of its own. */
+  public static String decompileFailure(
+      DecompileResults results, Function function, int timeoutSecs) {
+    String outcome;
+    if (results.isTimedOut()) {
+      outcome =
+          "Decompilation timed out"
+              + (timeoutSecs == 0 ? "" : " after " + timeoutSecs + " seconds");
+    } else if (results.isCancelled()) {
+      outcome = "Decompilation cancelled";
+    } else if (results.failedToStart()) {
+      outcome = "Decompiler failed to start";
+    } else {
+      outcome = "Decompilation failed";
+    }
+    String diagnostic = results.getErrorMessage();
+    return outcome
+        + " for "
+        + function.getName()
+        + " at "
+        + AddressCodec.format(function.getEntryPoint())
+        + ": "
+        + (diagnostic == null || diagnostic.isBlank()
+            ? "no diagnostic returned by Ghidra"
+            : diagnostic.trim());
   }
 
   JsonObject stackPurgeToJson(Function func) {

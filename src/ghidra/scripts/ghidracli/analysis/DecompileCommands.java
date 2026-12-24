@@ -132,31 +132,7 @@ public final class DecompileCommands {
 
       return result;
     } else {
-      String detail = results.getErrorMessage();
-      if (detail == null || detail.trim().isEmpty()) {
-        detail = "no diagnostic returned by Ghidra";
-      }
-      String prefix;
-      if (results.isTimedOut()) {
-        prefix =
-            "Decompilation timed out"
-                + (timeoutSecs == 0 ? "" : " after " + timeoutSecs + " seconds");
-      } else if (results.isCancelled()) {
-        prefix = "Decompilation cancelled";
-      } else if (results.failedToStart()) {
-        prefix = "Decompiler failed to start";
-      } else {
-        prefix = "Decompilation failed";
-      }
-      JsonObject error =
-          errorResult(
-              prefix
-                  + " for "
-                  + func.getName()
-                  + " at "
-                  + AddressCodec.format(func.getEntryPoint())
-                  + ": "
-                  + detail.trim());
+      JsonObject error = errorResult(FunctionQueries.decompileFailure(results, func, timeoutSecs));
       JsonObject context = functionQueries.functionContext(func);
       context.addProperty("predicate_simplification", options.isPredicate());
       error.add("detail", context);

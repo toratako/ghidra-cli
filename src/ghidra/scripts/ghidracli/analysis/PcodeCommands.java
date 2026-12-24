@@ -82,9 +82,7 @@ public final class PcodeCommands {
         DecompileResults results = session.decompile(func, timeoutSecs);
         session.monitor().checkCancelled();
         if (!results.decompileCompleted()) {
-          String reason = results.getErrorMessage();
-          if (reason == null || reason.isEmpty()) reason = "unknown failure";
-          return errorResult("Decompilation failed for " + func.getName() + ": " + reason);
+          return errorResult(FunctionQueries.decompileFailure(results, func, timeoutSecs));
         }
 
         HighFunction highFunction = results.getHighFunction();

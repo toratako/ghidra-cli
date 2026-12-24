@@ -14,6 +14,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Report the exception type when a native failure has no message, and retain
   structured error details from failures inside command handlers.
 - Name the unreadable directory when `script list` cannot read it.
+- Explain decompilation failures without a native diagnostic in variable,
+  return-type, and High P-code requests instead of reporting `null`.
 
 ## [0.10.3] - 2026-10-18
 
