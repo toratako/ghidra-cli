@@ -1,6 +1,8 @@
 package ghidracli.types;
 
+import static ghidracli.protocol.JsonProtocol.errorMessage;
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 import static ghidracli.protocol.JsonProtocol.getNonnegativeIntArg;
 
@@ -57,7 +59,7 @@ public final class TypeArchiveCommands {
         return result;
       }
     } catch (Exception error) {
-      return errorResult("Failed to list type archive: " + error.getMessage(), error);
+      return failureResult("Failed to list type archive", error);
     }
   }
 
@@ -80,7 +82,7 @@ public final class TypeArchiveCommands {
         return result;
       }
     } catch (Exception error) {
-      return errorResult("Failed to enumerate archive candidates: " + error.getMessage(), error);
+      return failureResult("Failed to enumerate archive candidates", error);
     }
   }
 
@@ -105,7 +107,7 @@ public final class TypeArchiveCommands {
         return result;
       }
     } catch (Exception error) {
-      return errorResult("Failed to import type archive: " + error.getMessage(), error);
+      return failureResult("Failed to import type archive", error);
     }
   }
 
@@ -189,9 +191,9 @@ public final class TypeArchiveCommands {
               ? "Type archive was exported to "
                   + output
                   + ", but staging cleanup failed: "
-                  + failure.getMessage()
-              : "Failed to export type archive: " + failure.getMessage();
-      return errorResult(message, new JsonProtocol.CommandException(failure.getMessage(), detail));
+                  + errorMessage(failure)
+              : "Failed to export type archive: " + errorMessage(failure);
+      return errorResult(message, new JsonProtocol.CommandException(errorMessage(failure), detail));
     }
     return result;
   }
@@ -398,7 +400,7 @@ public final class TypeArchiveCommands {
     detail.addProperty("cause", failure.toString());
     detail.addProperty("cleanup_error", cleanup.toString());
     return new JsonProtocol.CommandException(
-        "Archive snapshot cleanup failed: " + workspace + ": " + failure.getMessage(), detail);
+        "Archive snapshot cleanup failed: " + workspace + ": " + errorMessage(failure), detail);
   }
 
   private static final class ArchiveRead implements AutoCloseable {

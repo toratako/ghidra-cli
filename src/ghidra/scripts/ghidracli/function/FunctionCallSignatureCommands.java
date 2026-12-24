@@ -1,6 +1,7 @@
 package ghidracli.function;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 
 import com.google.gson.JsonArray;
@@ -63,7 +64,7 @@ public final class FunctionCallSignatureCommands {
       result.add("override", describe(saved));
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to get call-site signature: " + e.getMessage(), e);
+      return failureResult("Failed to get call-site signature", e);
     }
   }
 
@@ -140,7 +141,7 @@ public final class FunctionCallSignatureCommands {
       result.add("after", after);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to set call-site signature: " + e.getMessage(), e);
+      return failureResult("Failed to set call-site signature", e);
     }
   }
 
@@ -159,7 +160,7 @@ public final class FunctionCallSignatureCommands {
       result.add("after", JsonNull.INSTANCE);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to clear call-site signature: " + e.getMessage(), e);
+      return failureResult("Failed to clear call-site signature", e);
     }
   }
 

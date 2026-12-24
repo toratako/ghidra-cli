@@ -1,6 +1,7 @@
 package ghidracli.analysis;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -87,7 +88,7 @@ public final class AnalysisCommands {
       if (failure instanceof CancelledException || session.monitor().isCancelled()) {
         receipt.addProperty("cancelled", true);
       }
-      JsonObject result = errorResult("Analysis failed: " + failure.getMessage());
+      JsonObject result = failureResult("Analysis failed", failure);
       result.add("detail", receipt);
       return result;
     }

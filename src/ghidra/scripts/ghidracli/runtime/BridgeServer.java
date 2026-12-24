@@ -1,5 +1,6 @@
 package ghidracli.runtime;
 
+import static ghidracli.protocol.JsonProtocol.errorMessage;
 import static ghidracli.protocol.JsonProtocol.errorResponse;
 
 import com.google.gson.Gson;
@@ -196,7 +197,7 @@ final class BridgeServer {
                       if (error != null) throw new IllegalStateException(error);
                       response = result.get();
                     } catch (Exception failure) {
-                      response = errorResponse(failure.getMessage());
+                      response = errorResponse(errorMessage(failure));
                     }
                     respondAndClose(client, response);
                   });

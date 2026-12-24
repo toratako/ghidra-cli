@@ -60,7 +60,7 @@ public final class ImportSupport {
       }
       detail.add("loader_diagnostics", diagnostics(log));
       JsonProtocol.CommandException failure =
-          new JsonProtocol.CommandException(error.getMessage(), detail);
+          new JsonProtocol.CommandException(errorMessage(error), detail);
       failure.initCause(error);
       throw failure;
     }
@@ -167,7 +167,7 @@ public final class ImportSupport {
       detail.addProperty("import_status", "unknown");
       detail.addProperty("analysis_status", analysis == null ? "skipped" : "not_started");
       JsonProtocol.CommandException failure =
-          new JsonProtocol.CommandException(error.getMessage(), detail);
+          new JsonProtocol.CommandException(errorMessage(error), detail);
       failure.initCause(error);
       throw failure;
     }
@@ -218,7 +218,7 @@ public final class ImportSupport {
       detail.addProperty("import_status", saved == null ? "unknown" : "saved");
       if (saved != null) detail.addProperty("program", saved.getPathname());
       JsonProtocol.CommandException failure =
-          new JsonProtocol.CommandException(stage + " failed: " + error.getMessage(), detail);
+          new JsonProtocol.CommandException(stage + " failed: " + errorMessage(error), detail);
       failure.initCause(error);
       throw failure;
     } finally {
@@ -227,7 +227,7 @@ public final class ImportSupport {
   }
 
   public static JsonObject failure(Exception error) {
-    return errorResponse(error.getMessage(), errorDetail(error));
+    return errorResponse(errorMessage(error), errorDetail(error));
   }
 
   private static void validateLoaderOptions(
@@ -283,7 +283,7 @@ public final class ImportSupport {
             detail.addProperty("import_status", "not_started");
             detail.addProperty("option", requested.first);
             throw new JsonProtocol.CommandException(
-                "Invalid base address " + requested.second + ": " + error.getMessage(), detail);
+                "Invalid base address " + requested.second + ": " + errorMessage(error), detail);
           }
         }
       }

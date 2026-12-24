@@ -1,6 +1,7 @@
 package ghidracli.symbol;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgBool;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 
@@ -134,7 +135,7 @@ public final class CommentCommands {
       result.add("comments", comments);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to get comments: " + e.getMessage());
+      return failureResult("Failed to get comments", e);
     }
   }
 
@@ -163,7 +164,7 @@ public final class CommentCommands {
       result.addProperty("address", AddressCodec.format(addr));
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to set comment: " + e.getMessage());
+      return failureResult("Failed to set comment", e);
     }
   }
 
@@ -202,7 +203,7 @@ public final class CommentCommands {
       result.addProperty("address", AddressCodec.format(addr));
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to delete comment: " + e.getMessage());
+      return failureResult("Failed to delete comment", e);
     }
   }
 }

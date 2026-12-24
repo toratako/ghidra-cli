@@ -8,6 +8,7 @@ import ghidra.program.model.mem.ByteMemBufferImpl;
 import ghidra.program.model.mem.MemoryAccessException;
 import ghidracli.memory.MemoryReads;
 import ghidracli.memory.PointerValues;
+import ghidracli.protocol.JsonProtocol;
 import ghidracli.query.AddressCodec;
 import ghidracli.session.ProgramSession;
 import java.math.BigInteger;
@@ -117,7 +118,7 @@ final class VtableHeaders {
       }
     } catch (MemoryAccessException | AddressOverflowException e) {
       locator.addProperty("readable", false);
-      locator.addProperty("error", message(e));
+      locator.addProperty("error", JsonProtocol.errorMessage(e));
       complete = false;
     }
     locator.addProperty("complete", complete);
@@ -199,7 +200,7 @@ final class VtableHeaders {
       result.add("value", null);
       if (signed) result.add("signed_value", null);
       result.addProperty("readable", false);
-      result.addProperty("error", message(e));
+      result.addProperty("error", JsonProtocol.errorMessage(e));
     }
     return result;
   }
@@ -230,7 +231,7 @@ final class VtableHeaders {
     result.add("value", null);
     result.add("is_null", null);
     result.addProperty("readable", false);
-    result.addProperty("error", message(failure));
+    result.addProperty("error", JsonProtocol.errorMessage(failure));
     return result;
   }
 
@@ -256,11 +257,6 @@ final class VtableHeaders {
 
   private static void merge(JsonObject into, JsonObject fields) {
     for (var field : fields.entrySet()) into.add(field.getKey(), field.getValue());
-  }
-
-  private static String message(Exception failure) {
-    String message = failure.getMessage();
-    return message == null ? failure.getClass().getSimpleName() : message;
   }
 
   static Address shift(Address base, long displacement) throws AddressOverflowException {

@@ -1,6 +1,7 @@
 package ghidracli.listing;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgBool;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 import static ghidracli.protocol.JsonProtocol.getNonnegativeIntArg;
@@ -103,7 +104,7 @@ public final class SearchCommands {
       result.addProperty("count", results.size());
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to find strings: " + e.getMessage());
+      return failureResult("Failed to find strings", e);
     }
   }
 
@@ -134,7 +135,7 @@ public final class SearchCommands {
     } catch (CharacterCodingException e) {
       return errorResult("Text cannot be encoded as " + encoding);
     } catch (Exception e) {
-      return errorResult("Failed to find text: " + e.getMessage());
+      return failureResult("Failed to find text", e);
     }
   }
 
@@ -191,7 +192,7 @@ public final class SearchCommands {
       result.addProperty("pattern", pattern);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to find string refs: " + e.getMessage());
+      return failureResult("Failed to find string refs", e);
     }
   }
 
@@ -216,7 +217,7 @@ public final class SearchCommands {
 
       return searchMemory(searchBytes, limit, null);
     } catch (Exception e) {
-      return errorResult("Failed to find bytes: " + e.getMessage());
+      return failureResult("Failed to find bytes", e);
     }
   }
 
@@ -300,8 +301,8 @@ public final class SearchCommands {
       result.addProperty("count", results.size());
       return result;
     } catch (ClassNotFoundException | NoSuchMethodException e) {
-      return errorResult(
-          "Native byte regex search is unavailable in this Ghidra installation: " + e.getMessage());
+      return failureResult(
+          "Native byte regex search is unavailable in this Ghidra installation", e);
     } catch (Exception e) {
       Throwable cause = e instanceof InvocationTargetException ? e.getCause() : e;
       if (cause instanceof PatternSyntaxException) {
@@ -314,7 +315,7 @@ public final class SearchCommands {
         return errorResult(
             "Byte regex produced a zero-length match; use a pattern that consumes at least one byte");
       }
-      return errorResult("Failed to find byte regex: " + cause.getMessage());
+      return failureResult("Failed to find byte regex", cause);
     }
   }
 

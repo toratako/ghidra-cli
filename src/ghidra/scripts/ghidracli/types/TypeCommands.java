@@ -1,6 +1,7 @@
 package ghidracli.types;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 import static ghidracli.protocol.JsonProtocol.getNonnegativeIntArg;
 
@@ -240,7 +241,7 @@ public final class TypeCommands {
       result.addProperty("path", registered.getPathName());
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to create type: " + e.getMessage());
+      return failureResult("Failed to create type", e);
     }
   }
 
@@ -262,7 +263,7 @@ public final class TypeCommands {
       result.addProperty("kind", "union");
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to create union: " + e.getMessage(), e);
+      return failureResult("Failed to create union", e);
     }
   }
 
@@ -290,7 +291,7 @@ public final class TypeCommands {
       result.addProperty("path", fullPath);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to delete type: " + e.getMessage(), e);
+      return failureResult("Failed to delete type", e);
     }
   }
 
@@ -316,7 +317,7 @@ public final class TypeCommands {
       result.addProperty("path", dataType.getPathName());
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to rename type: " + e.getMessage(), e);
+      return failureResult("Failed to rename type", e);
     }
   }
 
@@ -356,7 +357,7 @@ public final class TypeCommands {
       result.addProperty("size", size);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to create enum: " + e.getMessage());
+      return failureResult("Failed to create enum", e);
     }
   }
 
@@ -382,7 +383,7 @@ public final class TypeCommands {
       result.addProperty("base_type", baseTypeName);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to create typedef: " + e.getMessage(), e);
+      return failureResult("Failed to create typedef", e);
     }
   }
 
@@ -409,7 +410,7 @@ public final class TypeCommands {
       result.addProperty("value", value);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to delete enum member: " + e.getMessage(), e);
+      return failureResult("Failed to delete enum member", e);
     }
   }
 
@@ -469,7 +470,7 @@ public final class TypeCommands {
           StructureFields.describe(added),
           "appended");
     } catch (Exception e) {
-      return errorResult("Failed to append field: " + e.getMessage(), e);
+      return failureResult("Failed to append field", e);
     }
   }
 
@@ -538,7 +539,7 @@ public final class TypeCommands {
       if (propagation != null) propagation.verify();
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to set field: " + e.getMessage(), e);
+      return failureResult("Failed to set field", e);
     }
   }
 
@@ -549,7 +550,7 @@ public final class TypeCommands {
       return StructureFields.clear(struct, TypeFields.structureSelection(struct, args))
           .apply(struct);
     } catch (Exception e) {
-      return errorResult("Failed to clear field: " + e.getMessage(), e);
+      return failureResult("Failed to clear field", e);
     }
   }
 
@@ -592,7 +593,7 @@ public final class TypeCommands {
       return TypeFields.result(
           struct, sizeBefore, StructureFields.length(struct), before, null, "deleted");
     } catch (Exception e) {
-      return errorResult("Failed to delete field: " + e.getMessage(), e);
+      return failureResult("Failed to delete field", e);
     }
   }
 }

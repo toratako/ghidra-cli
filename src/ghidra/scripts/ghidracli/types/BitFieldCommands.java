@@ -1,6 +1,7 @@
 package ghidracli.types;
 
 import static ghidracli.protocol.JsonProtocol.*;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 
 import com.google.gson.JsonObject;
 import ghidra.program.model.data.DataType;
@@ -53,7 +54,7 @@ public final class BitFieldCommands {
         propagation.verifyInsertion(result.getAsJsonObject("after").get("ordinal").getAsInt());
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to create bit-field: " + e.getMessage(), e);
+      return failureResult("Failed to create bit-field", e);
     }
   }
 

@@ -1,6 +1,7 @@
 package ghidracli.function;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgBool;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 import static ghidracli.protocol.JsonProtocol.getArgStringArray;
@@ -184,7 +185,7 @@ public final class FunctionCommands {
       result.addProperty("address", AddressCodec.format(func.getEntryPoint()));
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to rename function: " + e.getMessage());
+      return failureResult("Failed to rename function", e);
     }
   }
 
@@ -296,7 +297,7 @@ public final class FunctionCommands {
       if (autoDisassembled) result.addProperty("auto_disassembled", true);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to create function: " + e.getMessage());
+      return failureResult("Failed to create function", e);
     }
   }
 
@@ -418,7 +419,7 @@ public final class FunctionCommands {
       result.addProperty("address", AddressCodec.format(entry));
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to delete function: " + e.getMessage(), e);
+      return failureResult("Failed to delete function", e);
     }
   }
 }

@@ -1,5 +1,6 @@
 package ghidracli.script;
 
+import static ghidracli.protocol.JsonProtocol.errorMessage;
 import static ghidracli.protocol.JsonProtocol.errorResult;
 import static ghidracli.protocol.JsonProtocol.getArgBool;
 import static ghidracli.protocol.JsonProtocol.getArgString;
@@ -152,7 +153,7 @@ final class ArtifactManifest {
       }
       m.addProperty("sha256", sha256File(f));
     } catch (IOException e) {
-      m.addProperty("manifest_error", e.getMessage());
+      m.addProperty("manifest_error", errorMessage(e));
     }
     if (session.program() != null) {
       m.addProperty("program", session.programName());

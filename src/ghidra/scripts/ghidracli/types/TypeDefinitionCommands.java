@@ -1,6 +1,7 @@
 package ghidracli.types;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 
 import com.google.gson.JsonArray;
@@ -76,7 +77,7 @@ public final class TypeDefinitionCommands {
       result.addProperty("source_path", source.getPathName());
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to clone type: " + e.getMessage(), e);
+      return failureResult("Failed to clone type", e);
     }
   }
 
@@ -105,7 +106,7 @@ public final class TypeDefinitionCommands {
       result.addProperty("after", type.getDescription());
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to set type description: " + e.getMessage(), e);
+      return failureResult("Failed to set type description", e);
     }
   }
 
@@ -128,7 +129,7 @@ public final class TypeDefinitionCommands {
       result.addProperty("old_path", oldPath);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to move type: " + e.getMessage(), e);
+      return failureResult("Failed to move type", e);
     }
   }
 
@@ -154,7 +155,7 @@ public final class TypeDefinitionCommands {
       result.addProperty("count", rows.size());
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to list type categories: " + e.getMessage(), e);
+      return failureResult("Failed to list type categories", e);
     }
   }
 
@@ -167,7 +168,7 @@ public final class TypeDefinitionCommands {
       if (changed) dtm.createCategory(path);
       return categoryResult(path, changed ? "created" : "unchanged", changed);
     } catch (Exception e) {
-      return errorResult("Failed to create type category: " + e.getMessage(), e);
+      return failureResult("Failed to create type category", e);
     }
   }
 
@@ -183,7 +184,7 @@ public final class TypeDefinitionCommands {
         throw new IllegalArgumentException("Ghidra could not delete category: " + path);
       return categoryResult(path, "deleted", true);
     } catch (Exception e) {
-      return errorResult("Failed to delete type category: " + e.getMessage(), e);
+      return failureResult("Failed to delete type category", e);
     }
   }
 

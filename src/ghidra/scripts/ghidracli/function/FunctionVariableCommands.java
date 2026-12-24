@@ -5,6 +5,7 @@ import static ghidracli.function.FunctionVariables.describe;
 import static ghidracli.function.FunctionVariables.describeType;
 import static ghidracli.function.FunctionVariables.variableName;
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 
 import com.google.gson.JsonArray;
@@ -58,7 +59,7 @@ public final class FunctionVariableCommands {
       result.add("variables", rows);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to list variables: " + e.getMessage(), e);
+      return failureResult("Failed to list variables", e);
     }
   }
 
@@ -75,7 +76,7 @@ public final class FunctionVariableCommands {
           "database", describeDatabase(function, savedVariable(function, selected.symbol())));
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to get variable: " + e.getMessage(), e);
+      return failureResult("Failed to get variable", e);
     }
   }
 
@@ -214,7 +215,7 @@ public final class FunctionVariableCommands {
       result.add("after", describeDatabase(function, updated));
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to set variable: " + e.getMessage(), e);
+      return failureResult("Failed to set variable", e);
     }
   }
 

@@ -1,6 +1,6 @@
 package ghidracli.analysis;
 
-import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgBool;
 import static ghidracli.protocol.JsonProtocol.getNonnegativeIntArg;
 
@@ -88,7 +88,7 @@ public final class StructureInferenceCommands {
     } catch (CancelledException e) {
       throw e;
     } catch (Exception e) {
-      return errorResult("Failed to infer structure: " + e.getMessage(), e);
+      return failureResult("Failed to infer structure", e);
     }
   }
 

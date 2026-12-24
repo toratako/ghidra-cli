@@ -1,6 +1,7 @@
 package ghidracli.types;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 
 import com.google.gson.JsonArray;
@@ -259,9 +260,9 @@ public final class TypeImportCommands {
       }
       return response;
     } catch (ParseException | TokenMgrError failure) {
-      return errorResult("C parse error: " + failure.getMessage());
+      return failureResult("C parse error", failure);
     } catch (Exception e) {
-      return errorResult("Failed to import C types: " + e.getMessage(), e);
+      return failureResult("Failed to import C types", e);
     }
   }
 

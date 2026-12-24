@@ -1,6 +1,7 @@
 package ghidracli.symbol;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 import static ghidracli.protocol.JsonProtocol.getNonnegativeIntArg;
 
@@ -181,7 +182,7 @@ public final class SymbolCommands {
       result.addProperty("name", name);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to create symbol: " + e.getMessage());
+      return failureResult("Failed to create symbol", e);
     }
   }
 
@@ -321,7 +322,7 @@ public final class SymbolCommands {
       }
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to move symbol: " + e.getMessage(), e);
+      return failureResult("Failed to move symbol", e);
     }
   }
 
@@ -369,7 +370,7 @@ public final class SymbolCommands {
       result.add("previous_primary", previous);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to set primary symbol: " + e.getMessage(), e);
+      return failureResult("Failed to set primary symbol", e);
     }
   }
 
@@ -427,9 +428,7 @@ public final class SymbolCommands {
             throw new IllegalStateException("Ghidra refused to delete symbol");
           deleted.add(selected.get(i));
         } catch (Exception e) {
-          failed.add(
-              deletionFailureTarget(
-                  selected.get(i), e.getMessage() == null ? e.toString() : e.getMessage()));
+          failed.add(deletionFailureTarget(selected.get(i), JsonProtocol.errorMessage(e)));
           for (int j = i + 1; j < selected.size(); j++) notAttempted.add(selected.get(j));
           throw deletionFailure(name, deleted, failed, notAttempted);
         }
@@ -442,7 +441,7 @@ public final class SymbolCommands {
       result.add("deleted", deleted);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to delete symbol: " + e.getMessage(), e);
+      return failureResult("Failed to delete symbol", e);
     }
   }
 
@@ -498,7 +497,7 @@ public final class SymbolCommands {
       result.add("addresses", renamed);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to rename symbol: " + e.getMessage());
+      return failureResult("Failed to rename symbol", e);
     }
   }
 

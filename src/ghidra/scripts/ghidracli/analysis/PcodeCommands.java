@@ -1,6 +1,7 @@
 package ghidracli.analysis;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 import static ghidracli.protocol.JsonProtocol.getDecompileTimeoutArg;
 
@@ -59,7 +60,7 @@ public final class PcodeCommands {
       result.add("pcode", ops);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to get PCode: " + e.getMessage());
+      return failureResult("Failed to get PCode", e);
     }
   }
 
@@ -117,7 +118,7 @@ public final class PcodeCommands {
     } catch (CancelledException e) {
       throw e;
     } catch (Exception e) {
-      return errorResult("Failed to get function PCode: " + e.getMessage());
+      return failureResult("Failed to get function PCode", e);
     }
   }
 

@@ -1,6 +1,8 @@
 package ghidracli.script;
 
+import static ghidracli.protocol.JsonProtocol.errorMessage;
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 import static ghidracli.protocol.JsonProtocol.getArgStringArray;
 import static ghidracli.protocol.JsonProtocol.toJsonArray;
@@ -107,7 +109,7 @@ public final class ScriptCommands {
           fw.write(inlineSource);
         }
       } catch (IOException e) {
-        return errorResult("Failed to stage inline script: " + e.getMessage());
+        return failureResult("Failed to stage inline script", e);
       } catch (IllegalArgumentException e) {
         return errorResult(e.getMessage());
       } catch (ReflectiveOperationException e) {
@@ -231,7 +233,7 @@ public final class ScriptCommands {
           out.flush();
           return errorResult(
               "Script failed to build: "
-                  + cause.getMessage()
+                  + errorMessage(cause)
                   + (buffer.getBuffer().length() > 0 ? "\n" + buffer : ""));
         }
 
@@ -309,7 +311,7 @@ public final class ScriptCommands {
       // succeeded only when its expected records actually exist.
       return artifacts.validateArtifacts(result, args, buffer.toString());
     } catch (GhidraScriptLoadException e) {
-      return errorResult("Script failed to compile: " + e.getMessage());
+      return failureResult("Script failed to compile", e);
     } catch (CancelledException e) {
       out.flush();
       JsonObject err = errorResult("Script cancelled");
@@ -324,17 +326,13 @@ public final class ScriptCommands {
               : e;
       if (cause instanceof Error error && JsonProtocol.isFatalError(error)) throw error;
       out.flush();
-      JsonObject err =
-          errorResult(
-              "Script threw: "
-                  + (cause.getMessage() == null ? cause.toString() : cause.getMessage()));
+      JsonObject err = errorResult("Script threw: " + errorMessage(cause));
       err.addProperty("stdout", buffer.toString());
       return err;
     } catch (Error e) {
       if (JsonProtocol.isFatalError(e)) throw e;
       out.flush();
-      JsonObject err =
-          errorResult("Script threw: " + (e.getMessage() == null ? e.toString() : e.getMessage()));
+      JsonObject err = errorResult("Script threw: " + errorMessage(e));
       err.addProperty("stdout", buffer.toString());
       return err;
     }
@@ -549,7 +547,9 @@ public final class ScriptCommands {
         for (Object dirObj : (Iterable<?>) dirs) {
           File dir = new File(dirObj.toString());
           if (dir.exists() && dir.isDirectory()) {
-            for (File f : dir.listFiles()) {
+            File[] files = dir.listFiles();
+            if (files == null) throw new IOException("Cannot read script directory: " + dir);
+            for (File f : files) {
               if (f.isFile() && (f.getName().endsWith(".py") || f.getName().endsWith(".java"))) {
                 JsonObject scriptObj = new JsonObject();
                 scriptObj.addProperty("name", f.getName());
@@ -567,7 +567,7 @@ public final class ScriptCommands {
       result.addProperty("count", scripts.size());
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to list scripts: " + e.getMessage());
+      return failureResult("Failed to list scripts", e);
     }
   }
 }

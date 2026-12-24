@@ -1,5 +1,6 @@
 package ghidracli.runtime;
 
+import static ghidracli.protocol.JsonProtocol.errorMessage;
 import static ghidracli.protocol.JsonProtocol.errorResponse;
 import static ghidracli.protocol.JsonProtocol.successResponse;
 
@@ -175,7 +176,7 @@ final class JobScheduler {
       response =
           errorResponse(
               "Shutdown save failed: "
-                  + error.getMessage()
+                  + errorMessage(error)
                   + ". Bridge left running; resolve the cause and retry program save before stopping.",
               detail);
     }

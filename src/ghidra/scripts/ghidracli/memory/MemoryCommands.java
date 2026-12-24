@@ -1,6 +1,7 @@
 package ghidracli.memory;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 
 import com.google.gson.JsonArray;
@@ -57,7 +58,7 @@ public final class MemoryCommands {
       result.addProperty("bytes", patchData.length);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to patch bytes: " + e.getMessage());
+      return failureResult("Failed to patch bytes", e);
     }
   }
 
@@ -147,7 +148,7 @@ public final class MemoryCommands {
       result.add("pointers", pointers);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to read memory: " + e.getMessage());
+      return failureResult("Failed to read memory", e);
     }
   }
 

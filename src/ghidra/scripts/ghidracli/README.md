@@ -272,7 +272,8 @@ another consumer or terminate its checkout.
 Handlers construct domain results; the dispatcher adds the wire envelope.
 Errors use `error` for messages and `detail` for diagnostics. Additional fields
 (e.g. script `stdout`/`artifacts`) merge into wire `detail`, whose existing fields
-take precedence. Shared helpers own lookup/serialization, not routing.
+take precedence. Convert caught exceptions with `JsonProtocol.failureResult` so
+their structured detail and messageless native failures survive. Shared helpers own lookup/serialization, not routing.
 The default-package bridge entry script uses `runtime.BridgeRuntime` and
 `session.ScriptAccess`; bootstrap uses the public import/archive/deletion
 operations in `project`.

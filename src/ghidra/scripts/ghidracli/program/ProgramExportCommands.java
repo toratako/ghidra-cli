@@ -1,6 +1,8 @@
 package ghidracli.program;
 
+import static ghidracli.protocol.JsonProtocol.errorMessage;
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 
 import com.google.gson.JsonArray;
@@ -146,7 +148,7 @@ public final class ProgramExportCommands {
           e instanceof java.lang.reflect.InvocationTargetException && e.getCause() != null
               ? e.getCause()
               : e;
-      return errorResult("Failed to export (" + exportFormat + "): " + cause.getMessage());
+      return failureResult("Failed to export (" + exportFormat + ")", cause);
     }
   }
 
@@ -232,7 +234,7 @@ public final class ProgramExportCommands {
       }
     } catch (IOException failure) {
       IOException result =
-          new IOException("Could not publish export: " + failure.getMessage(), failure);
+          new IOException("Could not publish export: " + errorMessage(failure), failure);
       for (int i = published - 1; i >= 0; i--) {
         try {
           Path backup = backups.get(i);

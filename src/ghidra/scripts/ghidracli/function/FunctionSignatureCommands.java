@@ -1,6 +1,7 @@
 package ghidracli.function;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgBool;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 import static ghidracli.protocol.JsonProtocol.getDecompileTimeoutArg;
@@ -109,7 +110,7 @@ public final class FunctionSignatureCommands {
       }
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to set signature: " + e.getMessage(), e);
+      return failureResult("Failed to set signature", e);
     }
   }
 
@@ -125,7 +126,7 @@ public final class FunctionSignatureCommands {
       return new FunctionStorage(session, functionQueries)
           .apply(function, args.getAsJsonObject("storage"), null);
     } catch (Exception error) {
-      return errorResult("Failed to set function storage: " + error.getMessage(), error);
+      return failureResult("Failed to set function storage", error);
     }
   }
 
@@ -166,7 +167,7 @@ public final class FunctionSignatureCommands {
       }
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to set return type: " + e.getMessage(), e);
+      return failureResult("Failed to set return type", e);
     }
   }
 
@@ -202,7 +203,7 @@ public final class FunctionSignatureCommands {
       }
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to set calling convention: " + e.getMessage());
+      return failureResult("Failed to set calling convention", e);
     }
   }
 
@@ -225,7 +226,7 @@ public final class FunctionSignatureCommands {
       result.addProperty("no_return", func.hasNoReturn());
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to set no-return: " + e.getMessage());
+      return failureResult("Failed to set no-return", e);
     }
   }
 
@@ -265,7 +266,7 @@ public final class FunctionSignatureCommands {
       }
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to set stack purge: " + e.getMessage(), e);
+      return failureResult("Failed to set stack purge", e);
     }
   }
 

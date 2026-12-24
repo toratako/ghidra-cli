@@ -1,6 +1,7 @@
 package ghidracli.function;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgBool;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 import static ghidracli.protocol.JsonProtocol.getArgStringArray;
@@ -104,7 +105,7 @@ public final class TagCommands {
       result.addProperty("existed", false);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to create tag: " + e.getMessage());
+      return failureResult("Failed to create tag", e);
     }
   }
 
@@ -131,7 +132,7 @@ public final class TagCommands {
       result.addProperty("functions_affected", usage.functionsAffected());
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to delete tag: " + e.getMessage());
+      return failureResult("Failed to delete tag", e);
     }
   }
 
@@ -162,7 +163,7 @@ public final class TagCommands {
       result.addProperty("use_count", usage.useCount());
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to rename tag: " + e.getMessage());
+      return failureResult("Failed to rename tag", e);
     }
   }
 
@@ -185,7 +186,7 @@ public final class TagCommands {
       result.addProperty("comment", comment == null ? "" : comment);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to set tag comment: " + e.getMessage());
+      return failureResult("Failed to set tag comment", e);
     }
   }
 
@@ -231,7 +232,7 @@ public final class TagCommands {
       result.add("already_present", already);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to attach tags: " + e.getMessage());
+      return failureResult("Failed to attach tags", e);
     }
   }
 
@@ -283,7 +284,7 @@ public final class TagCommands {
       result.add("not_present", notPresent);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to detach tags: " + e.getMessage());
+      return failureResult("Failed to detach tags", e);
     }
   }
 }

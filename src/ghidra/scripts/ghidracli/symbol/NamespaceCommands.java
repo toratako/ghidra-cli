@@ -1,6 +1,7 @@
 package ghidracli.symbol;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 
 import com.google.gson.JsonArray;
@@ -55,7 +56,7 @@ public final class NamespaceCommands {
     try {
       return NamespaceSupport.toJson(namespaces.resolve(getArgString(args, "path")));
     } catch (Exception e) {
-      return errorResult("Failed to get namespace: " + e.getMessage(), e);
+      return failureResult("Failed to get namespace", e);
     }
   }
 
@@ -95,7 +96,7 @@ public final class NamespaceCommands {
       result.addProperty("status", "created");
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to create namespace: " + e.getMessage(), e);
+      return failureResult("Failed to create namespace", e);
     }
   }
 
@@ -176,8 +177,7 @@ public final class NamespaceCommands {
       result.add("function_changes", functionChanges);
       return result;
     } catch (Exception e) {
-      return errorResult(
-          "Failed to " + (move ? "move" : "rename") + " namespace: " + e.getMessage(), e);
+      return failureResult("Failed to " + (move ? "move" : "rename") + " namespace", e);
     }
   }
 
@@ -240,7 +240,7 @@ public final class NamespaceCommands {
       result.add("deleted", deleted);
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to delete namespace: " + e.getMessage(), e);
+      return failureResult("Failed to delete namespace", e);
     }
   }
 

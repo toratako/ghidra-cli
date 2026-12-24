@@ -1,6 +1,7 @@
 package ghidracli.listing;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgBool;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 
@@ -149,7 +150,7 @@ public final class ListingCommands {
       }
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to apply type: " + e.getMessage(), e);
+      return failureResult("Failed to apply type", e);
     }
   }
 
@@ -184,7 +185,7 @@ public final class ListingCommands {
       var data = listing.getDefinedData(range, true);
       if (data.hasNext()) cu = data.next();
     }
-    if (cu == null) return errorResult("Failed to apply type: " + cause.getMessage(), cause);
+    if (cu == null) return failureResult("Failed to apply type", cause);
 
     JsonObject detail = new JsonObject();
     detail.addProperty("conflicting_start", AddressCodec.format(cu.getMinAddress()));
@@ -273,7 +274,7 @@ public final class ListingCommands {
       result.addProperty("count", results.size());
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to disassemble: " + e.getMessage());
+      return failureResult("Failed to disassemble", e);
     }
   }
 
@@ -361,7 +362,7 @@ public final class ListingCommands {
       }
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to define code at " + addressStr + ": " + e.getMessage());
+      return failureResult("Failed to define code at " + addressStr, e);
     }
   }
 
@@ -480,7 +481,7 @@ public final class ListingCommands {
       }
       return result;
     } catch (Exception e) {
-      return errorResult("Failed to clear range: " + e.getMessage());
+      return failureResult("Failed to clear range", e);
     }
   }
 }

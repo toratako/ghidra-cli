@@ -11,6 +11,9 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   from compiling, and document its JDK 25 requirement.
 - Remove compiled output for failed and inline Java scripts on Ghidra 12.2 so
   stale helper classes cannot be loaded by later runs.
+- Report the exception type when a native failure has no message, and retain
+  structured error details from failures inside command handlers.
+- Name the unreadable directory when `script list` cannot read it.
 
 ## [0.10.3] - 2026-10-18
 

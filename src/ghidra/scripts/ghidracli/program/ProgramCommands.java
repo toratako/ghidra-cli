@@ -1,6 +1,7 @@
 package ghidracli.program;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
+import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 
 import com.google.gson.JsonArray;
@@ -22,7 +23,6 @@ import ghidra.program.model.symbol.SymbolTable;
 import ghidra.program.util.GhidraProgramUtilities;
 import ghidra.util.exception.CancelledException;
 import ghidracli.project.ImportSupport;
-import ghidracli.protocol.JsonProtocol;
 import ghidracli.query.AddressCodec;
 import ghidracli.session.ProgramSession;
 import java.util.HexFormat;
@@ -150,7 +150,7 @@ public final class ProgramCommands {
     try {
       return ImportSupport.run(project, args, project, session.monitor(), null);
     } catch (Exception error) {
-      return JsonProtocol.errorResult("Import failed: " + error.getMessage(), error);
+      return failureResult("Import failed", error);
     }
   }
 
@@ -174,7 +174,7 @@ public final class ProgramCommands {
       return result;
 
     } catch (Exception e) {
-      return errorResult("Failed to list programs: " + e.getMessage());
+      return failureResult("Failed to list programs", e);
     }
   }
 
@@ -257,7 +257,7 @@ public final class ProgramCommands {
       return result;
 
     } catch (Exception e) {
-      return errorResult("Failed to open program: " + e.getMessage());
+      return failureResult("Failed to open program", e);
     }
   }
 
@@ -313,7 +313,7 @@ public final class ProgramCommands {
       return result;
 
     } catch (Exception e) {
-      return errorResult("Failed to delete program: " + e.getMessage());
+      return failureResult("Failed to delete program", e);
     }
   }
 
@@ -397,7 +397,7 @@ public final class ProgramCommands {
     } catch (CancelledException e) {
       throw e;
     } catch (Exception e) {
-      return errorResult("Failed to gather statistics: " + e.getMessage());
+      return failureResult("Failed to gather statistics", e);
     }
   }
 }

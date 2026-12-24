@@ -162,6 +162,11 @@ public final class JsonProtocol {
     return result;
   }
 
+  /** Report a failed operation with its cause's message and any structured diagnostics. */
+  public static JsonObject failureResult(String operation, Throwable cause) {
+    return errorResult(operation + ": " + errorMessage(cause), cause);
+  }
+
   public static JsonObject errorDetail(Throwable cause) {
     return cause instanceof CommandException ? ((CommandException) cause).detail() : null;
   }

@@ -104,7 +104,7 @@ public final class ProjectArchive {
       detail.addProperty("cancelled", monitor.isCancelled());
       detail.addProperty("cause", failure.toString());
       throw new JsonProtocol.CommandException(
-          "Project " + operation + " failed: " + failure.getMessage(), detail);
+          "Project " + operation + " failed: " + JsonProtocol.errorMessage(failure), detail);
     }
     return result;
   }

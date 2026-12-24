@@ -39,7 +39,7 @@ public final class ProgramSession {
   /** Saving failed after transaction completion; edits must not be replayed. */
   public static final class SaveFailure extends Exception {
     SaveFailure(Throwable cause) {
-      super(cause.getMessage(), cause);
+      super(JsonProtocol.errorMessage(cause), cause);
     }
   }
 
@@ -244,7 +244,8 @@ public final class ProgramSession {
         // starting or restoring another. A failed start must not let
         // completion save pending edits from an earlier request.
         requestFailure =
-            transactionFailure("Could not start command transaction: " + failure.getMessage());
+            transactionFailure(
+                "Could not start command transaction: " + JsonProtocol.errorMessage(failure));
         throw requestFailure;
       }
     }
@@ -490,11 +491,11 @@ public final class ProgramSession {
           open(file, TaskMonitor.DUMMY);
         } catch (Exception reopenFailure) {
           throw new IOException(
-              failure.getMessage()
+              JsonProtocol.errorMessage(failure)
                   + "; failed to reopen "
                   + file.getPathname()
                   + ": "
-                  + reopenFailure.getMessage(),
+                  + JsonProtocol.errorMessage(reopenFailure),
               failure);
         }
       }
