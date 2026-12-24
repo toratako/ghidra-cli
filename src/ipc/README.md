@@ -573,8 +573,8 @@ actual frame owner, including thunk forwarding. Stack variable rows contain
 `first_use_offset`. This is saved layout, not runtime stack consumption or purge.
 
 Xref rows include native `operand_index`,
-`source`, and `primary`; operand `-1` is the mnemonic reference. Incoming
-deduplication includes the operand so distinct references stay selectable.
+`source`, and `primary`; operand `-1` is the mnemonic reference. References from
+distinct operands to one destination stay separate rows so each is selectable.
 
 `stats` returns a `stats` object whose `memory_blocks` counts all Program memory
 blocks, including overlays, mapped blocks, and uninitialized blocks. `strings`

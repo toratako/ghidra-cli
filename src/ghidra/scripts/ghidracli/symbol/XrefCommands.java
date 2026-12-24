@@ -12,7 +12,6 @@ import ghidra.program.model.address.Address;
 import ghidra.program.model.address.OverlayAddressSpace;
 import ghidra.program.model.listing.CodeUnit;
 import ghidra.program.model.listing.Function;
-import ghidra.program.model.listing.FunctionManager;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.symbol.RefType;
 import ghidra.program.model.symbol.Reference;
@@ -23,10 +22,8 @@ import ghidracli.protocol.JsonProtocol;
 import ghidracli.query.AddressCodec;
 import ghidracli.query.AddressResolver;
 import ghidracli.session.ProgramSession;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Locale;
-import java.util.Set;
 
 public final class XrefCommands {
   private final ProgramSession session;
@@ -328,40 +325,12 @@ public final class XrefCommands {
     }
 
     JsonArray xrefs = new JsonArray();
-    ReferenceManager refMgr = session.program().getReferenceManager();
-    FunctionManager fm = session.program().getFunctionManager();
-    Set<String> seen = new HashSet<>();
-
-    for (Address addr : targetAddrs) {
+    ReferenceManager references = session.program().getReferenceManager();
+    for (Address target : targetAddrs) {
       session.monitor().checkCancelled();
-      for (Reference ref : refMgr.getReferencesTo(addr)) {
+      for (Reference reference : references.getReferencesTo(target)) {
         session.monitor().checkCancelled();
-        Address fromAddr = ref.getFromAddress();
-        String dedupKey =
-            AddressCodec.format(fromAddr)
-                + "|"
-                + AddressCodec.format(addr)
-                + "|"
-                + ref.getOperandIndex()
-                + "|"
-                + ref.getReferenceType();
-        if (!seen.add(dedupKey)) continue;
-
-        Function fromFunc = fm.getFunctionContaining(fromAddr);
-        Function toFunc = fm.getFunctionContaining(addr);
-
-        JsonObject xrefData = referenceRow(ref);
-        if (fromFunc != null) {
-          xrefData.addProperty("from_function", fromFunc.getName());
-        } else {
-          xrefData.add("from_function", JsonNull.INSTANCE);
-        }
-        if (toFunc != null) {
-          xrefData.addProperty("to_function", toFunc.getName());
-        } else {
-          xrefData.add("to_function", JsonNull.INSTANCE);
-        }
-        xrefs.add(xrefData);
+        xrefs.add(locatedRow(reference));
       }
     }
 
@@ -402,17 +371,22 @@ public final class XrefCommands {
 
   private void appendReferencesFrom(Address address, JsonArray xrefs)
       throws ghidra.util.exception.CancelledException {
-    FunctionManager functions = session.program().getFunctionManager();
-    Function fromFunction = functions.getFunctionContaining(address);
     for (Reference reference : session.program().getReferenceManager().getReferencesFrom(address)) {
       session.monitor().checkCancelled();
-      Address destination = reference.getToAddress();
-      Function toFunction = functions.getFunctionContaining(destination);
-      JsonObject row = referenceRow(reference);
-      row.addProperty("from_function", fromFunction == null ? null : fromFunction.getName());
-      row.addProperty("to_function", toFunction == null ? null : toFunction.getName());
-      xrefs.add(row);
+      xrefs.add(locatedRow(reference));
     }
+  }
+
+  private JsonObject locatedRow(Reference reference) {
+    JsonObject row = referenceRow(reference);
+    row.addProperty("from_function", functionName(reference.getFromAddress()));
+    row.addProperty("to_function", functionName(reference.getToAddress()));
+    return row;
+  }
+
+  private String functionName(Address address) {
+    Function function = session.program().getFunctionManager().getFunctionContaining(address);
+    return function == null ? null : function.getName();
   }
 
   private static void addReferenceMetadata(JsonObject row, Reference reference) {
