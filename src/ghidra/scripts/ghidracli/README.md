@@ -653,6 +653,8 @@ Ghidra can compile against an older packaged helper after its source fails.
 `ScriptCommands` owns the source directory and bundle created for each stdin
 invocation. It uninstalls that exact bundle, removes its compiled files and host
 registration, then deletes the owned source and empty directory after execution.
+Ghidra 12.2's bundle `clean()` leaves the output directory when the same call
+clears build errors, so removal repeats the call until the directory is gone.
 File-script bundles and script-created outputs retain their existing ownership.
 Cleanup failures preserve the execution result and report remaining paths;
 replaced registrations or bundle locations must never be removed as ours.

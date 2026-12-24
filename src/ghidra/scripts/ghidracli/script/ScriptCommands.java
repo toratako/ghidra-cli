@@ -202,10 +202,8 @@ public final class ScriptCommands {
                         .getMethod("sourceDirHash", ResourceFile.class)
                         .invoke(null, sourceDir);
             Path compiledDirectory = compiledRoot.resolve(hash);
-            bundleClass.getMethod("clean").invoke(bundle);
-            // Native clean() catches its own failures; do not compile against
-            // any classes left behind by an unsuccessful cleanup.
-            if (!Files.notExists(compiledDirectory, LinkOption.NOFOLLOW_LINKS)) {
+            // Do not compile against classes left behind by an unsuccessful cleanup.
+            if (!cleanCompiled(bundle, compiledDirectory)) {
               return errorResult("Failed to clean script bundle: " + compiledDirectory);
             }
           }
@@ -343,6 +341,20 @@ public final class ScriptCommands {
   }
 
   /** Owns only the source and bundle created for this inline invocation. */
+  /**
+   * Delete a bundle's compiled classes and report whether they are gone. Native clean() catches its
+   * own I/O failures, so its return value cannot establish that.
+   */
+  private static boolean cleanCompiled(Object bundle, Path compiledDirectory)
+      throws ReflectiveOperationException {
+    var clean = bundle.getClass().getMethod("clean");
+    clean.invoke(bundle);
+    // Ghidra 12.2 skips the deletion when the same call also cleared build
+    // errors. The second call has none left to clear.
+    if (!Files.notExists(compiledDirectory, LinkOption.NOFOLLOW_LINKS)) clean.invoke(bundle);
+    return Files.notExists(compiledDirectory, LinkOption.NOFOLLOW_LINKS);
+  }
+
   private static final class InlineScript {
     Path directory;
     Path source;
@@ -408,9 +420,7 @@ public final class ScriptCommands {
           if (registered != null && registered != bundle) {
             throw new IOException("Temporary script bundle registration changed ownership");
           }
-          type.getMethod("clean").invoke(bundle);
-          // Ghidra's clean() catches its own I/O failures.
-          if (!Files.notExists(compiledDirectory, LinkOption.NOFOLLOW_LINKS)) {
+          if (!cleanCompiled(bundle, compiledDirectory)) {
             throw new IOException("Temporary compiled bundle remains: " + compiledDirectory);
           }
           if (registered == bundle) {

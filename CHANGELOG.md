@@ -9,6 +9,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Support Ghidra 12.2, whose data type removal API change prevented the bridge
   from compiling, and document its JDK 25 requirement.
+- Remove compiled output for failed and inline Java scripts on Ghidra 12.2 so
+  stale helper classes cannot be loaded by later runs.
 
 ## [0.10.3] - 2026-10-18
 
