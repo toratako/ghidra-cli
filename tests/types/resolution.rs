@@ -310,6 +310,11 @@ fn fixed_width_aliases_preserve_width_and_signedness_on_a_16_bit_abi() {
         ] {
             let resolved = get_type(&program, &alias);
             assert_eq!(resolved["size"], width, "{alias}: {resolved}");
+            // Ghidra 12.2 added native uintN_t/intN_t types, which take
+            // precedence over the fallback for older releases.
+            let native = resolved["path"] == format!("/{alias}")
+                && resolved["source_archive"]["kind"] == "built_in";
+            let expected = if native { alias.as_str() } else { expected };
             assert_eq!(resolved["name"], expected, "{alias}: {resolved}");
             assert_eq!(
                 get_type(&program, &format!("{alias}[3]"))["size"],

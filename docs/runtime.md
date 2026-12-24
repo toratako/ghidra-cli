@@ -6,8 +6,8 @@ Install Ghidra 11+ separately through your package manager or extract an
 [official release](https://github.com/NationalSecurityAgency/ghidra/releases),
 then follow [the CLI install steps](../README.md#install).
 A full JDK is required (`javac` and
-`jdk.compiler`, not a JRE); Ghidra 12.x requires JDK 21 (older releases accept
-JDK 17). The CLI selects a suitable JDK automatically; `--java-home` overrides it.
+`jdk.compiler`, not a JRE); Ghidra 12.2 requires JDK 25, 12.0 and 12.1 require
+JDK 21, and older releases accept JDK 17. The CLI selects a suitable JDK automatically; `--java-home` overrides it.
 On macOS, build Ghidra's native components after extracting a release; the
 archive does not include the macOS decompiler. Follow Ghidra's
 [native build instructions](https://github.com/NationalSecurityAgency/ghidra/blob/Ghidra_12.1.3_build/GhidraDocs/GettingStarted.md#building-native-components)

@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The default Java floor when installation metadata omits a minimum.
-/// Ghidra 12.x sets `application.java.min=21`.
+/// Ghidra 12.0 and 12.1 set `application.java.min=21`; 12.2 sets 25.
 pub const DEFAULT_MIN_JAVA: u32 = 21;
 
 /// Keep Java's native filename and argument conversions consistent with the wire protocol.

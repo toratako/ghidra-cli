@@ -277,7 +277,9 @@ public final class TypeCommands {
 
       String fullPath = dataType.getPathName();
       DataTypeManager dtm = session.program().getDataTypeManager();
-      boolean removed = dtm.remove(dataType, session.monitor());
+      // Manager-level removal signatures differ between supported Ghidra releases.
+      boolean removed =
+          dtm.getCategory(dataType.getCategoryPath()).remove(dataType, session.monitor());
       if (!removed) {
         return errorResult("Failed to remove type: " + typeName + " (may be in use or built-in)");
       }

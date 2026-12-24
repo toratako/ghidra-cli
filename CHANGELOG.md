@@ -5,6 +5,11 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Support Ghidra 12.2, whose data type removal API change prevented the bridge
+  from compiling, and document its JDK 25 requirement.
+
 ## [0.10.3] - 2026-10-18
 
 This release also includes all changes documented for
