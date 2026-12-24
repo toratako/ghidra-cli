@@ -103,7 +103,7 @@ public final class ProgramSession {
 
   public void analyzeAll() throws CancelledException {
     monitor().checkCancelled();
-    // Older supported Ghidra versions do not initialize options in analyzeAll.
+    // Apply the saved analyzer options before scheduling full reanalysis.
     AutoAnalysisManager.getAnalysisManager(program()).initializeOptions();
     // The script entry point schedules full reanalysis itself; do not call
     // reAnalyzeAll separately.

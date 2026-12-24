@@ -9,7 +9,12 @@ import static ghidracli.protocol.JsonProtocol.getNonnegativeIntArg;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
-import ghidra.app.script.GhidraScript;
+import ghidra.features.base.memsearch.bytesource.ProgramByteSource;
+import ghidra.features.base.memsearch.gui.SearchSettings;
+import ghidra.features.base.memsearch.matcher.RegExByteMatcher;
+import ghidra.features.base.memsearch.matcher.SearchData;
+import ghidra.features.base.memsearch.searcher.MemoryMatch;
+import ghidra.features.base.memsearch.searcher.MemorySearcher;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.address.AddressSetView;
@@ -17,23 +22,17 @@ import ghidra.program.model.listing.Data;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.FunctionManager;
 import ghidra.program.model.listing.Instruction;
-import ghidra.program.model.listing.Program;
 import ghidra.program.model.mem.MemoryAccessException;
 import ghidra.program.model.symbol.Reference;
 import ghidra.program.model.symbol.ReferenceManager;
-import ghidra.util.datastruct.Accumulator;
 import ghidra.util.datastruct.ListAccumulator;
 import ghidra.util.exception.CancelledException;
-import ghidra.util.task.TaskMonitor;
 import ghidracli.memory.MemoryReads;
 import ghidracli.query.AddressCodec;
 import ghidracli.query.AddressResolver;
 import ghidracli.query.HexBytes;
 import ghidracli.query.ListQuery;
 import ghidracli.session.ProgramSession;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -220,88 +219,48 @@ public final class SearchCommands {
 
     try {
       long limit = ListQuery.pageArgument(args, "limit");
-      // Resolve the optional native API only for this command. Direct
-      // imports would prevent the entire bridge from compiling on Ghidra
-      // versions predating memsearch, and its classes became generic in
-      // newer releases. Load through Ghidra's application class loader,
-      // without making these packages hard OSGi bundle dependencies.
-      ClassLoader loader = GhidraScript.class.getClassLoader();
-      String prefix = "ghidra.features.base.memsearch.";
-      Class<?> settingsClass = loader.loadClass(prefix + "gui.SearchSettings");
-      Class<?> matcherClass = loader.loadClass(prefix + "matcher.RegExByteMatcher");
-      Class<?> sourceClass = loader.loadClass(prefix + "bytesource.ProgramByteSource");
-      Class<?> searcherClass = loader.loadClass(prefix + "searcher.MemorySearcher");
-      Class<?> matchClass = loader.loadClass(prefix + "searcher.MemoryMatch");
-      Object settings = settingsClass.getConstructor().newInstance();
-      Object matcher =
-          matcherClass.getConstructor(String.class, settingsClass).newInstance(pattern, settings);
-      Object nativeSource =
-          sourceClass.getConstructor(Program.class).newInstance(session.program());
-      Class<?> byteSourceClass = loader.loadClass(prefix + "bytesource.AddressableByteSource");
+      var matcher = new RegExByteMatcher(pattern, new SearchSettings());
       MemoryReads reads = new MemoryReads(session);
-      Object source =
-          Proxy.newProxyInstance(
-              loader,
-              new Class<?>[] {byteSourceClass},
-              (proxy, method, sourceArgs) -> {
-                if (method.getName().equals("getBytes")) {
-                  try {
-                    return reads.read(
-                        (Address) sourceArgs[0],
-                        (byte[]) sourceArgs[1],
-                        0,
-                        ((Number) sourceArgs[2]).intValue());
-                  } catch (MemoryAccessException unreadable) {
-                    return 0;
-                  } catch (CancelledException cancelled) {
-                    throw new CancellationException();
-                  }
-                }
-                return method.invoke(nativeSource, sourceArgs);
-              });
+      var source =
+          new ProgramByteSource(session.program()) {
+            @Override
+            public int getBytes(Address address, byte[] bytes, int length) {
+              try {
+                return reads.read(address, bytes, 0, length);
+              } catch (MemoryAccessException unreadable) {
+                return 0;
+              } catch (CancelledException cancelled) {
+                throw new CancellationException();
+              }
+            }
+          };
       // The native accumulator and JSON arrays both have int-sized lengths;
       // do not narrow large valid wire limits by wrapping them to int.
       int nativeLimit = limit == 0 ? Integer.MAX_VALUE : (int) Math.min(limit, Integer.MAX_VALUE);
-      Object searcher =
-          searcherClass
-              .getConstructor(
-                  byteSourceClass,
-                  loader.loadClass(prefix + "matcher.ByteMatcher"),
-                  AddressSetView.class,
-                  int.class)
-              .newInstance(source, matcher, reads.loadedInitializedAddresses(), nativeLimit);
-      ListAccumulator<Object> matches = new ListAccumulator<>();
+      var searcher =
+          new MemorySearcher<>(source, matcher, reads.loadedInitializedAddresses(), nativeLimit);
+      var matches = new ListAccumulator<MemoryMatch<SearchData>>();
       session.monitor().checkCancelled();
-      searcherClass
-          .getMethod("findAll", Accumulator.class, TaskMonitor.class)
-          .invoke(searcher, matches, session.monitor());
+      searcher.findAll(matches, session.monitor());
       // The native search returns partial results on cancellation. Never
       // report those as a successful, complete query.
       session.monitor().checkCancelled();
       JsonArray results = new JsonArray();
-      Method getAddress = matchClass.getMethod("getAddress");
-      Method getLength = matchClass.getMethod("getLength");
-      for (Object match : matches) {
+      for (var match : matches) {
         session.monitor().checkCancelled();
         JsonObject row = new JsonObject();
-        row.addProperty("address", AddressCodec.format((Address) getAddress.invoke(match)));
-        row.addProperty("byte_length", (Number) getLength.invoke(match));
+        row.addProperty("address", AddressCodec.format(match.getAddress()));
+        row.addProperty("byte_length", match.getLength());
         results.add(row);
       }
       JsonObject result = new JsonObject();
       result.add("results", results);
       result.addProperty("count", results.size());
       return result;
-    } catch (ClassNotFoundException | NoSuchMethodException e) {
-      return failureResult(
-          "Native byte regex search is unavailable in this Ghidra installation", e);
-    } catch (Exception e) {
-      Throwable cause = e instanceof InvocationTargetException ? e.getCause() : e;
-      if (cause instanceof PatternSyntaxException) {
-        PatternSyntaxException syntax = (PatternSyntaxException) cause;
-        return errorResult(
-            "Invalid byte regex at index " + syntax.getIndex() + ": " + syntax.getDescription());
-      }
+    } catch (PatternSyntaxException syntax) {
+      return errorResult(
+          "Invalid byte regex at index " + syntax.getIndex() + ": " + syntax.getDescription());
+    } catch (Exception cause) {
       if (cause instanceof IllegalArgumentException
           && "Must provide at least 1 byte".equals(cause.getMessage())) {
         return errorResult(

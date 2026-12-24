@@ -413,22 +413,6 @@ fn semantic_scans_distinguish_empty_failed_and_limited_work_and_apply_queries() 
 fn semantic_field_uses_distinguish_union_members_and_neighboring_bitfields() {
     require_ghidra!();
     restored(|| {
-        let capability = harness()
-            .client()
-            .unwrap()
-            .script_run_source(
-                include_str!("../fixtures/types/SemanticTypeUsesCapabilities.java"),
-                &[],
-                &[],
-                false,
-            )
-            .unwrap();
-        let native_bitfields = capability["stdout"]
-            .as_str()
-            .unwrap()
-            .trim()
-            .parse::<bool>()
-            .unwrap();
         let left = fields(
             "/Semantic/Choice",
             &["--field", "left"],
@@ -459,25 +443,11 @@ fn semantic_field_uses_distinguish_union_members_and_neighboring_bitfields() {
                 &["--field", "high"],
                 &["--function", function],
             );
-            // Ghidra releases without native bit-field identities must expose an
-            // unresolved scan; the shared storage byte cannot prove both fields.
-            if !native_bitfields {
-                assert_eq!(low["data"], json!([]), "{low}");
-                assert_eq!(low["meta"]["scan"]["complete"], false, "{low}");
-                assert!(
-                    !low["meta"]["scan"]["unresolved"]
-                        .as_array()
-                        .unwrap()
-                        .is_empty(),
-                    "{low}"
-                );
-            } else {
-                assert_complete(&low);
-                assert_complete(&high);
-                assert_eq!(rows(&low).len(), 1, "{low}");
-                assert_eq!(rows(&low)[0]["access"], access);
-                assert_eq!(rows(&low)[0]["instruction_address"], instruction);
-            }
+            assert_complete(&low);
+            assert_complete(&high);
+            assert_eq!(rows(&low).len(), 1, "{low}");
+            assert_eq!(rows(&low)[0]["access"], access);
+            assert_eq!(rows(&low)[0]["instruction_address"], instruction);
             assert_eq!(high["data"], json!([]), "{high}");
         }
     });

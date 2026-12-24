@@ -212,7 +212,6 @@ final class BridgeServer {
       }
     } finally {
       readingClients.remove(client);
-      // Parsing may fail with a fatal Error on older supported Gson versions.
       // Until a reply takes ownership, every exit must release this socket.
       if (!replyOwnsClient) closeClient(client);
     }
