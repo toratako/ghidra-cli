@@ -2,8 +2,10 @@ mod planner;
 
 pub(crate) use planner::{FetchParams, FetchSupport, Page, QueryPlan};
 
+use crate::address::{AddressLocation, ExplicitAddress};
 use crate::cli::QueryOptions;
 use crate::error::{GhidraError, Result};
+use crate::filter::evaluator::{integer_text, is_address_field};
 use crate::filter::Filter;
 use serde_json::Value as JsonValue;
 
@@ -80,7 +82,7 @@ impl Query {
 
         // Sort original rows: projection must not erase sort keys.
         if let Some(sort) = &self.sort {
-            Self::apply_sort(&mut rows, sort);
+            rows = Self::apply_sort(rows, sort);
         }
 
         Ok(self.apply_pagination(rows))
@@ -119,21 +121,26 @@ impl Query {
         Ok(data)
     }
 
-    fn apply_sort(rows: &mut [JsonValue], sort_keys: &[SortKey]) {
-        rows.sort_by(|a, b| {
-            for sort_key in sort_keys {
-                let a_val = a.get(sort_key.field.as_str());
-                let b_val = b.get(sort_key.field.as_str());
-
-                let cmp = match (a_val, b_val) {
-                    (Some(JsonValue::Number(a)), Some(JsonValue::Number(b))) => {
-                        compare_numbers(a, b)
-                    }
-                    (Some(JsonValue::Bool(a)), Some(JsonValue::Bool(b))) => a.cmp(b),
-                    (Some(JsonValue::String(a)), Some(JsonValue::String(b))) => a.cmp(b),
-                    _ => sort_value_kind(a_val).cmp(&sort_value_kind(b_val)),
+    fn apply_sort(mut rows: Vec<JsonValue>, sort_keys: &[SortKey]) -> Vec<JsonValue> {
+        // Parse spelled values once per row instead of once per comparison.
+        let columns: Vec<_> = sort_keys
+            .iter()
+            .map(|key| spelled_values(&key.field, &rows))
+            .collect();
+        let mut order: Vec<usize> = (0..rows.len()).collect();
+        order.sort_by(|&a, &b| {
+            for (sort_key, spelled) in sort_keys.iter().zip(&columns) {
+                let a_val = rows[a].get(&sort_key.field);
+                let b_val = rows[b].get(&sort_key.field);
+                let cmp = match (&spelled[a], &spelled[b]) {
+                    (Some(a), Some(b)) => a.cmp(b),
+                    // Keep other text after every spelled value: comparing it
+                    // with a spelling would contradict the values' own order.
+                    (a_spelled, b_spelled) => sort_value_kind(a_val)
+                        .cmp(&sort_value_kind(b_val))
+                        .then(b_spelled.is_some().cmp(&a_spelled.is_some()))
+                        .then_with(|| compare_values(a_val, b_val)),
                 };
-
                 let final_cmp = if sort_key.descending {
                     cmp.reverse()
                 } else {
@@ -147,6 +154,10 @@ impl Query {
 
             std::cmp::Ordering::Equal
         });
+        order
+            .into_iter()
+            .map(|index| std::mem::take(&mut rows[index]))
+            .collect()
     }
 
     fn apply_pagination(&self, data: Vec<JsonValue>) -> Vec<JsonValue> {
@@ -159,6 +170,45 @@ impl Query {
         };
 
         data.into_iter().skip(offset).take(limit).collect()
+    }
+}
+
+/// Text ordered by the address or integer it spells, not by its characters.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum SpelledValue {
+    Address(AddressLocation),
+    Integer(i128),
+}
+
+fn spelled_values(field: &str, rows: &[JsonValue]) -> Vec<Option<SpelledValue>> {
+    let texts = rows
+        .iter()
+        .map(|row| row.get(field).and_then(JsonValue::as_str));
+    if is_address_field(field) {
+        return texts
+            .map(|text| {
+                let address = ExplicitAddress::parse_canonical(text?)?;
+                Some(SpelledValue::Address(address.location()))
+            })
+            .collect();
+    }
+    // Names and strings can contain individual numbers. Only a column whose
+    // every text is an integer, such as IDs and constants, is numeric.
+    texts
+        .map(|text| match text {
+            Some(text) => integer_text(text).map(|n| Some(SpelledValue::Integer(n))),
+            None => Some(None),
+        })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_else(|| vec![None; rows.len()])
+}
+
+fn compare_values(a: Option<&JsonValue>, b: Option<&JsonValue>) -> std::cmp::Ordering {
+    match (a, b) {
+        (Some(JsonValue::Number(a)), Some(JsonValue::Number(b))) => compare_numbers(a, b),
+        (Some(JsonValue::Bool(a)), Some(JsonValue::Bool(b))) => a.cmp(b),
+        (Some(JsonValue::String(a)), Some(JsonValue::String(b))) => a.cmp(b),
+        _ => sort_value_kind(a).cmp(&sort_value_kind(b)),
     }
 }
 
@@ -345,6 +395,53 @@ mod tests {
                 query.apply(input.clone()).unwrap(),
                 serde_json::json!(expected)
             );
+        }
+    }
+
+    #[test]
+    fn address_sort_follows_spaces_and_numeric_offsets_across_widths() {
+        let ascending = [
+            serde_json::json!({"address": null}),
+            serde_json::json!({"address": "0x00001000"}),
+            serde_json::json!({"address": "0xfffff000"}),
+            serde_json::json!({"address": "0x100000000"}),
+            serde_json::json!({"address": "0xffffffff81000000"}),
+            serde_json::json!({"address": "ram:0x1000:0x0010"}),
+            serde_json::json!({"address": "ram:0x2000:0x0000"}),
+            serde_json::json!({"address": "0x2 unresolved"}),
+        ];
+        for (sort, reverse) in [("address", false), ("-address", true)] {
+            let query = Query {
+                sort: Some(SortKey::parse(sort)),
+                ..Query::default()
+            };
+            let mut expected = ascending.to_vec();
+            if reverse {
+                expected.reverse();
+            }
+            let mut input = ascending.to_vec();
+            input.rotate_left(3);
+            assert_eq!(query.apply(input).unwrap(), serde_json::json!(expected));
+        }
+    }
+
+    #[test]
+    fn integer_text_sorts_by_value_only_when_the_whole_column_is_numeric() {
+        for (values, expected) in [
+            (["0x10", "0x9", "0xffffffffffffffff"], [1, 0, 2]),
+            (["10", "-5", "9"], [1, 2, 0]),
+            (["10", "9", "main"], [0, 1, 2]),
+        ] {
+            let rows: Vec<_> = values
+                .iter()
+                .map(|value| serde_json::json!({"value": value}))
+                .collect();
+            let query = Query {
+                sort: Some(SortKey::parse("value")),
+                ..Query::default()
+            };
+            let expected: Vec<_> = expected.iter().map(|&index| rows[index].clone()).collect();
+            assert_eq!(query.apply(rows).unwrap(), serde_json::json!(expected));
         }
     }
 

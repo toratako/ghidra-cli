@@ -29,6 +29,9 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Report size zero for every type without storage, including typedefs of empty
   structs and zero-length arrays, and in `type import-c` and
   `type archive inspect` results, which reported Ghidra's placeholder size of one.
+- Sort addresses by address space and numeric value, and IDs, constants, and other
+  integers returned as text by value. Text order could place `0x100000000` before
+  `0xfffff000`, or `0x10` before `0x9`.
 - Name the function whose no-return state changed as `effective_function` when
   `function set-noreturn` selects a thunk.
 - Explain decompilation failures without a native diagnostic in variable,

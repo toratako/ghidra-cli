@@ -84,27 +84,33 @@ impl<'a> ExplicitAddress<'a> {
     }
 
     pub fn same_location(&self, other: &Self) -> bool {
-        self.space == other.space
-            && self.components.len() == other.components.len()
-            && self
+        self.location() == other.location()
+    }
+
+    /// Numeric identity and order, independent of padding and letter case.
+    pub fn location(&self) -> AddressLocation {
+        let number = |digits| u64::from_str_radix(digits, 16).expect("validated address digits");
+        AddressLocation {
+            space: self.space.map(str::to_string),
+            components: self
                 .components
                 .iter()
-                .zip(&other.components)
-                .all(|(left, right)| {
-                    fn digits(value: &str) -> (&str, &str) {
-                        let value = &value[2..];
-                        let (offset, remainder) = value.split_once('.').unwrap_or((value, "0"));
-                        (
-                            offset.trim_start_matches('0'),
-                            remainder.trim_start_matches('0'),
-                        )
-                    }
-                    let (left, left_remainder) = digits(left);
-                    let (right, right_remainder) = digits(right);
-                    left.eq_ignore_ascii_case(right)
-                        && left_remainder.eq_ignore_ascii_case(right_remainder)
+                .map(|component| {
+                    let (offset, remainder) = component[2..]
+                        .split_once('.')
+                        .unwrap_or((&component[2..], "0"));
+                    (number(offset), number(remainder))
                 })
+                .collect(),
+        }
     }
+}
+
+/// Orders the default space first, then named spaces, each by numeric offset.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct AddressLocation {
+    space: Option<String>,
+    components: Vec<(u64, u64)>,
 }
 
 #[cfg(test)]

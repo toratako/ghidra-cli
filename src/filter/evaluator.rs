@@ -173,7 +173,7 @@ fn strings_equal(field: &str, field_val: &str, filter_val: &str) -> bool {
 }
 
 /// Structured fields containing addresses rather than arbitrary text.
-pub(super) fn is_address_field(field: &str) -> bool {
+pub(crate) fn is_address_field(field: &str) -> bool {
     let leaf = field.rsplit('.').next().unwrap_or(field);
     matches!(
         leaf.split('[').next().unwrap_or(leaf),
@@ -236,7 +236,7 @@ fn parse_numeric_field(field: &str, s: &str) -> Option<Value> {
     }
     // IDs and other numeric strings follow the CLI's decimal/explicit-hex
     // grammar. Keep integers exact instead of rounding them through f64.
-    if let Ok(n) = crate::cli::numeric::ranged::<i128>(s, i64::MIN as i128, u64::MAX as i128) {
+    if let Some(n) = integer_text(s) {
         return Some(if n < 0 {
             Value::Integer(n as i64)
         } else {
@@ -251,6 +251,11 @@ fn parse_numeric_field(field: &str, s: &str) -> Option<Value> {
         .ok()
         .filter(|n| n.is_finite())
         .map(Value::Number)
+}
+
+/// Integers that the bridge spells as text to keep their full width.
+pub(crate) fn integer_text(s: &str) -> Option<i128> {
+    crate::cli::numeric::ranged::<i128>(s, i64::MIN as i128, u64::MAX as i128).ok()
 }
 
 fn evaluate_string_op(field: &str, op: StringOp, value: &str, data: &JsonValue) -> Result<bool> {

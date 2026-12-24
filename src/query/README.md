@@ -48,7 +48,10 @@ The application renders the resulting JSON value. A pushed filter is checked
 again in Rust; a pushed offset is removed
 from the residual query. Projection never erases keys needed for sorting.
 Sort groups missing/null values together, followed in ascending order by
-booleans, numbers, strings, arrays, and objects. Arrays and objects retain their
+booleans, numbers, strings, arrays, and objects. Address fields sort by address
+space and then numerically, before any text that is not an address. A column
+whose text values are all decimal or `0x` integers, such as IDs and constants,
+also sorts numerically. Arrays and objects retain their
 input order within their group unless a later sort key distinguishes them.
 
 When omitted, the limit defaults to `default_limit`, including with no query
