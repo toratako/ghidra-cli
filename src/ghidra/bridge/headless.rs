@@ -265,22 +265,5 @@ fn append_javac_argument(arguments: &mut String, value: &str) {
     arguments.push_str("\"\n");
 }
 
-/// Detect the OSGi script compile/load failure signature in Ghidra output and
-/// return an actionable hint (empty string if the failure looks unrelated).
-pub(super) fn bridge_failure_hint(output: &str) -> String {
-    let osgi_fail = output.contains("Failed to get OSGi bundle")
-        || output.contains("GhidraScriptLoadException")
-        || (output.contains("ClassNotFoundException") && output.contains("GhidraCliBridge"));
-    if osgi_fail {
-        "\n\nThe Ghidra bridge script failed to compile/load. Common causes:\n  \
-         - The Java Ghidra used is a JRE without a compiler (no `javac` / `jdk.compiler` module).\n  \
-         - A Ghidra API incompatibility in the bridge script.\n\
-         Run `ghidra-cli doctor` to diagnose: it verifies a full JDK and compiles the bridge to show the real error."
-            .to_string()
-    } else {
-        String::new()
-    }
-}
-
 #[cfg(test)]
 mod tests;

@@ -247,11 +247,11 @@ fn ready_when_socket_binds_while_alive() {
         Duration::from_secs(5),
         |_| {
             polls.set(polls.get() + 1);
-            polls.get() >= 3
+            (polls.get() >= 3).then_some(4242)
         },
         || true,
     );
-    assert_eq!(outcome, ReadyOutcome::Ready);
+    assert_eq!(outcome, Ok(4242));
 }
 
 #[test]
@@ -260,14 +260,14 @@ fn exited_when_process_dies_before_ready() {
     let outcome = poll_until_ready(
         Duration::from_millis(1),
         Duration::from_secs(5),
-        |_| false, // never ready
+        |_| None, // never ready
         || {
             let was = alive.get();
             alive.set(false); // dies after the first liveness check
             was
         },
     );
-    assert_eq!(outcome, ReadyOutcome::Exited);
+    assert_eq!(outcome, Err(LaunchFailure::Exited));
 }
 
 #[test]
@@ -275,10 +275,10 @@ fn timed_out_when_never_ready_but_alive() {
     let outcome = poll_until_ready(
         Duration::from_millis(5),
         Duration::from_millis(30), // tiny cap
-        |_| false,                 // never ready
+        |_| None,                  // never ready
         || true,                   // always alive
     );
-    assert_eq!(outcome, ReadyOutcome::TimedOut);
+    assert_eq!(outcome, Err(LaunchFailure::TimedOut));
 }
 
 #[test]
@@ -286,10 +286,10 @@ fn readiness_wins_before_liveness_and_timeout_checks() {
     let outcome = poll_until_ready(
         Duration::ZERO,
         Duration::ZERO,
-        |_| true,
+        |_| Some(4242),
         || panic!("a ready bridge must not need a liveness check"),
     );
-    assert_eq!(outcome, ReadyOutcome::Ready);
+    assert_eq!(outcome, Ok(4242));
 }
 
 #[test]
@@ -303,7 +303,7 @@ fn process_exit_rechecks_readiness_before_reporting_failure() {
             Duration::ZERO,
             |_| {
                 polls.set(polls.get() + 1);
-                polls.get() == 2 && ready_after_exit
+                (polls.get() == 2 && ready_after_exit).then_some(4242)
             },
             || false,
         );
@@ -311,9 +311,9 @@ fn process_exit_rechecks_readiness_before_reporting_failure() {
         assert_eq!(
             outcome,
             if ready_after_exit {
-                ReadyOutcome::Ready
+                Ok(4242)
             } else {
-                ReadyOutcome::Exited
+                Err(LaunchFailure::Exited)
             }
         );
     }
@@ -331,7 +331,7 @@ fn readiness_probes_and_poll_sleep_share_launch_budget() {
             probes.push(remaining);
             // A failed readiness probe consumes part of the launch budget.
             elapsed.set(elapsed.get() + Duration::from_millis(20));
-            false
+            None
         },
         || true,
         || elapsed.get(),
@@ -341,7 +341,7 @@ fn readiness_probes_and_poll_sleep_share_launch_budget() {
         },
     );
 
-    assert_eq!(outcome, ReadyOutcome::TimedOut);
+    assert_eq!(outcome, Err(LaunchFailure::TimedOut));
     assert_eq!(probes, [Duration::from_millis(50), Duration::ZERO]);
     assert_eq!(sleeps, [Duration::from_millis(30)]);
 }
@@ -382,5 +382,84 @@ fn kill_process_tree_kills_whole_group() {
         !is_pid_alive(grandchild),
         "grandchild {} should be dead after kill_process_tree",
         grandchild
+    );
+}
+
+/// Run a launcher that fails before readiness and return the reported error.
+#[cfg(unix)]
+fn failed_launch(script: &str) -> (tempfile::TempDir, crate::ipc::protocol::BridgeCommandError) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("project");
+    std::fs::write(project.with_added_extension("gpr"), b"").unwrap();
+    std::fs::create_dir(project.with_added_extension("rep")).unwrap();
+    let mut installation = unavailable_installation(root.path());
+    installation.path = root.path().join("distribution");
+    let launcher = installation.launcher().unwrap();
+    std::fs::create_dir_all(launcher.parent().unwrap()).unwrap();
+    std::fs::write(&launcher, format!("#!/bin/sh\n{script}\nexit 1\n")).unwrap();
+    std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let error = start_bridge(&project, &installation, BridgeStartMode::Project, None).unwrap_err();
+    assert!(!pid_file_path(&project).unwrap().exists());
+    let error = error
+        .downcast::<crate::ipc::protocol::BridgeCommandError>()
+        .unwrap();
+    (root, error)
+}
+
+#[cfg(unix)]
+const OSGI_HINT: &str = "\n\nThe Ghidra bridge script failed to compile/load. Common causes:\n  \
+    - The Java Ghidra used is a JRE without a compiler (no `javac` / `jdk.compiler` module).\n  \
+    - A Ghidra API incompatibility in the bridge script.\n\
+    Run `ghidra-cli doctor` to diagnose: it verifies a full JDK and compiles the bridge to show the real error.";
+
+#[cfg(unix)]
+#[test]
+fn failed_launch_reports_the_stderr_tail_and_the_script_load_hint() {
+    let (root, error) = failed_launch(
+        "echo starting\nfor i in 1 2 3 4 5 6; do echo \"line $i\" >&2; done\necho GhidraScriptLoadException >&2",
+    );
+    assert_eq!(
+        error.message,
+        format!(
+            "Ghidra process exited before the bridge became ready: stderr: line 3\nline 4\nline 5\nline 6\nGhidraScriptLoadException{OSGI_HINT}"
+        )
+    );
+    assert_eq!(
+        error.detail,
+        serde_json::json!({
+            "stage": "bridge.startup",
+            "project": root.path().join("project"),
+            "stdout": ["starting"],
+            "stderr": ["line 1", "line 2", "line 3", "line 4", "line 5", "line 6",
+                "GhidraScriptLoadException"],
+        })
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_launch_prefers_the_last_stdout_error_and_keeps_early_hint_markers() {
+    // Both halves of the class-loading signature scroll out of the bounded tail.
+    let (_root, error) = failed_launch(
+        "echo 'ClassNotFoundException: GhidraCliBridge'\necho 'ignored' >&2\ni=0; while [ $i -lt 40 ]; do echo \"line $i\"; i=$((i+1)); done\necho 'SEVERE last failure'\necho trailing",
+    );
+    assert_eq!(
+        error.message,
+        format!(
+            "Ghidra process exited before the bridge became ready: SEVERE last failure{OSGI_HINT}"
+        )
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_launch_without_an_error_line_shows_the_last_stdout() {
+    let (_root, error) = failed_launch("echo GhidraCliBridge\necho second");
+    assert_eq!(
+        error.message,
+        "Ghidra process exited before the bridge became ready\nLast stdout:\nGhidraCliBridge\nsecond"
     );
 }

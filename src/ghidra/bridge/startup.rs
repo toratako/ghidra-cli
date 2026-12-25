@@ -1,6 +1,6 @@
 //! Persistent bridge launch: child process, output readers, readiness, and failure cleanup.
 
-use super::headless::{bridge_failure_hint, headless_command};
+use super::headless::headless_command;
 #[cfg(unix)]
 use super::is_pid_alive;
 use super::{cleanup_stale_files_locked, pid_file_path, port_file_path, read_port_file};
@@ -117,36 +117,25 @@ pub fn start_bridge(
     // Primary readiness signal: port file present + TCP ping succeeds (robust on
     // Windows, where stdout piped through analyzeHeadless.bat → cmd.exe → java.exe
     // is unreliable). The stdout JSON ready signal is kept only as a fast path.
-    let mut ready_port: Option<u16> = None;
     let check_ready = |remaining: Duration| {
         let signaled = stdout_rx.try_recv().is_ok();
-        if let Ok(Some(port)) = read_port_file(project_path) {
-            let deadline = std::time::Instant::now() + remaining.min(Duration::from_secs(5));
-            if signaled
-                || BridgeClient::new(port)
-                    .ping_with_deadline(deadline)
-                    .unwrap_or(false)
-            {
-                ready_port = Some(port);
-                return true;
-            }
-        }
-        false
+        let port = read_port_file(project_path).ok().flatten()?;
+        let deadline = std::time::Instant::now() + remaining.min(Duration::from_secs(5));
+        (signaled
+            || BridgeClient::new(port)
+                .ping_with_deadline(deadline)
+                .unwrap_or(false))
+        .then_some(port)
     };
     let check_alive = || matches!(child.try_wait(), Ok(None));
 
-    let outcome = poll_until_ready(
+    match poll_until_ready(
         Duration::from_millis(250),
         launch_timeout,
         check_ready,
         check_alive,
-    );
-
-    match outcome {
-        ReadyOutcome::Ready => {
-            let port = ready_port
-                .or_else(|| read_port_file(project_path).ok().flatten())
-                .ok_or_else(|| anyhow::anyhow!("Port file not created by bridge"))?;
+    ) {
+        Ok(port) => {
             // Success path: DETACH the reader threads — do NOT join. The JVM
             // keeps the pipes open for its whole lifetime, so joining here would
             // block forever. They terminate on their own when the bridge exits.
@@ -163,77 +152,84 @@ pub fn start_bridge(
             info!("Ghidra bridge started on port {}", port);
             Ok(port)
         }
-        ReadyOutcome::Exited | ReadyOutcome::TimedOut => {
+        Err(failure) => {
             // Kill the ENTIRE process tree FIRST so the pipes close; only then is
             // it safe to join the reader threads. Joining before killing was the
             // original hang: a surviving JVM held the pipes open forever.
             kill_process_tree(&mut child);
             cleanup_stale_files_locked(project_path).ok();
 
-            let (last_error, stdout_output) = stdout_handle.join().unwrap_or_default();
-            let stderr_output = stderr_handle.join().unwrap_or_default();
-            let CapturedOutput {
-                tail: stdout_tail,
-                startup_error: stdout_error,
-                hint_markers: stdout_markers,
-            } = stdout_output;
-            let CapturedOutput {
-                tail: stderr_tail,
-                startup_error: stderr_error,
-                hint_markers: stderr_markers,
-            } = stderr_output;
-            let stdout_lines: Vec<_> = stdout_tail.into_iter().collect();
-            let stderr_output: Vec<_> = stderr_tail.into_iter().collect();
-            let detail = if !last_error.is_empty() {
-                format!(": {}", last_error)
-            } else if !stderr_output.is_empty() {
-                let last_stderr: Vec<_> =
-                    stderr_output.iter().rev().take(5).rev().cloned().collect();
-                format!(": stderr: {}", last_stderr.join("\n"))
-            } else {
-                let last_stdout: Vec<_> =
-                    stdout_lines.iter().rev().take(10).rev().cloned().collect();
-                format!("\nLast stdout:\n{}", last_stdout.join("\n"))
-            };
-            // Surface an actionable hint when the failure is the (otherwise
-            // opaque) OSGi script compile/load failure.
-            let combined = format!(
-                "{}\n{}\n{}\n{}",
-                stdout_lines.join("\n"),
-                stderr_output.join("\n"),
-                stdout_markers.join("\n"),
-                stderr_markers.join("\n")
-            );
-            if let Some(error) = stdout_error.or(stderr_error) {
-                return Err(error.into());
-            }
-            let hint = bridge_failure_hint(&combined);
-
-            let message = match outcome {
-                ReadyOutcome::Exited => format!(
-                    "Ghidra process exited before the bridge became ready{}{}",
-                    detail, hint
+            let (last_error, stdout) = stdout_handle.join().unwrap_or_default();
+            let stderr = stderr_handle.join().unwrap_or_default();
+            let what = match failure {
+                LaunchFailure::Exited => {
+                    "Ghidra process exited before the bridge became ready".to_owned()
+                }
+                LaunchFailure::TimedOut => format!(
+                    "Ghidra bridge did not become ready within {}s",
+                    launch_timeout.as_secs()
                 ),
-                ReadyOutcome::TimedOut => format!(
-                    "Ghidra bridge did not become ready within {}s{}{}",
-                    launch_timeout.as_secs(),
-                    detail,
-                    hint
-                ),
-                ReadyOutcome::Ready => unreachable!(),
             };
-            Err(crate::ipc::protocol::BridgeCommandError {
-                message,
-                detail: serde_json::json!({
-                    "stage": "bridge.startup", "project": project_path,
-                    "stdout": stdout_lines.iter().rev().take(10).rev().cloned().collect::<Vec<_>>(),
-                    "stderr": stderr_output.iter().rev().take(10).rev().cloned().collect::<Vec<_>>()
-                }),
-            }
-            .into())
+            Err(launch_error(project_path, what, &last_error, stdout, stderr).into())
         }
     }
 }
+
+/// Describe a launch that never became ready. A structured diagnostic from the
+/// bridge script wins over anything inferred from the raw output.
+fn launch_error(
+    project_path: &Path,
+    what: String,
+    last_error: &str,
+    stdout: CapturedOutput,
+    stderr: CapturedOutput,
+) -> crate::ipc::protocol::BridgeCommandError {
+    if let Some(error) = stdout.startup_error.or(stderr.startup_error) {
+        return error;
+    }
+    let seen = |marker: &&str| {
+        stdout.hint_markers.contains(marker) || stderr.hint_markers.contains(marker)
+    };
+    let hint = if SCRIPT_LOAD_SIGNATURES
+        .iter()
+        .any(|signature| signature.iter().all(seen))
+    {
+        SCRIPT_LOAD_HINT
+    } else {
+        ""
+    };
+    let stdout = Vec::from(stdout.tail);
+    let stderr = Vec::from(stderr.tail);
+    let last = |lines: &[String], count: usize| lines[lines.len().saturating_sub(count)..].to_vec();
+    let output = if !last_error.is_empty() {
+        format!(": {last_error}")
+    } else if !stderr.is_empty() {
+        format!(": stderr: {}", last(&stderr, 5).join("\n"))
+    } else {
+        format!("\nLast stdout:\n{}", last(&stdout, 10).join("\n"))
+    };
+    crate::ipc::protocol::BridgeCommandError {
+        message: format!("{what}{output}{hint}"),
+        detail: serde_json::json!({
+            "stage": "bridge.startup", "project": project_path,
+            "stdout": last(&stdout, 10),
+            "stderr": last(&stderr, 10)
+        }),
+    }
+}
+
+/// Output text that identifies an OSGi script compile/load failure. All parts
+/// of one signature must appear, though not necessarily on the same line.
+const SCRIPT_LOAD_SIGNATURES: [&[&str]; 3] = [
+    &["Failed to get OSGi bundle"],
+    &["GhidraScriptLoadException"],
+    &["ClassNotFoundException", "GhidraCliBridge"],
+];
+
+const SCRIPT_LOAD_HINT: &str = "\n\nThe Ghidra bridge script failed to compile/load. Common causes:\n  \
+    - The Java Ghidra used is a JRE without a compiler (no `javac` / `jdk.compiler` module).\n  \
+    - A Ghidra API incompatibility in the bridge script.\n\
+    Run `ghidra-cli doctor` to diagnose: it verifies a full JDK and compiles the bridge to show the real error.";
 
 #[derive(Default)]
 struct CapturedOutput {
@@ -244,18 +240,12 @@ struct CapturedOutput {
 
 impl CapturedOutput {
     const TAIL_LINES: usize = 30;
-    const HINT_MARKERS: [&str; 4] = [
-        "Failed to get OSGi bundle",
-        "GhidraScriptLoadException",
-        "ClassNotFoundException",
-        "GhidraCliBridge",
-    ];
-
     fn push(&mut self, line: String) {
         if self.startup_error.is_none() {
             self.startup_error = startup_diagnostic(&line);
         }
-        for marker in Self::HINT_MARKERS {
+        // Remember signature parts so they survive leaving the bounded tail.
+        for &marker in SCRIPT_LOAD_SIGNATURES.iter().copied().flatten() {
             if line.contains(marker) && !self.hint_markers.contains(&marker) {
                 self.hint_markers.push(marker);
             }
@@ -336,12 +326,10 @@ fn startup_diagnostic(line: &str) -> Option<crate::ipc::protocol::BridgeCommandE
     })
 }
 
-/// Outcome of the bridge readiness wait.
+/// Why the launched bridge never became ready.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ReadyOutcome {
-    /// The bridge bound its socket and responded.
-    Ready,
-    /// The child process exited before the bridge became ready.
+enum LaunchFailure {
+    /// The child process exited first.
     Exited,
     /// The absolute launch safety cap was exceeded while the child was alive.
     TimedOut,
@@ -350,14 +338,15 @@ enum ReadyOutcome {
 /// Liveness-aware readiness state machine. Factored out (closures injected) so
 /// the three outcomes can be unit-tested without a real Ghidra process.
 ///
-/// - `check_ready`: probes readiness within the supplied remaining launch budget.
+/// - `check_ready`: probes within the supplied remaining launch budget and
+///   returns the port of a bridge that is ready.
 /// - `check_alive`: returns true while the launched process is still running.
 fn poll_until_ready(
     poll_interval: Duration,
     launch_timeout: Duration,
-    check_ready: impl FnMut(Duration) -> bool,
+    check_ready: impl FnMut(Duration) -> Option<u16>,
     check_alive: impl FnMut() -> bool,
-) -> ReadyOutcome {
+) -> std::result::Result<u16, LaunchFailure> {
     let start = std::time::Instant::now();
     poll_until_ready_with_clock(
         poll_interval,
@@ -372,27 +361,25 @@ fn poll_until_ready(
 fn poll_until_ready_with_clock(
     poll_interval: Duration,
     launch_timeout: Duration,
-    mut check_ready: impl FnMut(Duration) -> bool,
+    mut check_ready: impl FnMut(Duration) -> Option<u16>,
     mut check_alive: impl FnMut() -> bool,
     mut elapsed: impl FnMut() -> Duration,
     mut sleep: impl FnMut(Duration),
-) -> ReadyOutcome {
+) -> std::result::Result<u16, LaunchFailure> {
     loop {
-        if check_ready(launch_timeout.saturating_sub(elapsed())) {
-            return ReadyOutcome::Ready;
+        if let Some(port) = check_ready(launch_timeout.saturating_sub(elapsed())) {
+            return Ok(port);
         }
         if !check_alive() {
             // Re-check readiness once: the socket may have bound in the same
             // instant the process record flipped to exited (it shouldn't, but
             // this avoids a benign race reporting a false failure).
-            if check_ready(launch_timeout.saturating_sub(elapsed())) {
-                return ReadyOutcome::Ready;
-            }
-            return ReadyOutcome::Exited;
+            return check_ready(launch_timeout.saturating_sub(elapsed()))
+                .ok_or(LaunchFailure::Exited);
         }
         let remaining = launch_timeout.saturating_sub(elapsed());
         if remaining.is_zero() {
-            return ReadyOutcome::TimedOut;
+            return Err(LaunchFailure::TimedOut);
         }
         sleep(poll_interval.min(remaining));
     }
