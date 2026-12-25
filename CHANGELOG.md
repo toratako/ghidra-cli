@@ -7,6 +7,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Report a fatal Java error from a bridge command as itself after rolling the
+  command back, instead of replacing it with a refusal to save.
 - Keep the bridge running when `function delete`, `symbol delete`, or a namespace
   rename, move, or deletion affects the function at the end of a very deep thunk
   chain. Listing the thunks that forward to it overflowed the stack and ended the

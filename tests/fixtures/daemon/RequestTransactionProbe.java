@@ -218,6 +218,10 @@ public class RequestTransactionProbe extends GhidraScript {
                       fault = null;
                       requestMonitor.cancel();
                     }
+                    if ("fatal".equals(fault)) {
+                      fault = null;
+                      throw new StackOverflowError("injected after comment edit");
+                    }
                     if ("leak-child".equals(fault)) {
                       fault = null;
                       leakedTransaction = real.startTransaction("test-owned native mutation child");
@@ -395,6 +399,24 @@ public class RequestTransactionProbe extends GhidraScript {
     // A fresh successful request still commits after cancellation/failure.
     success(command("comment_set", comment("next-request", "PRE")));
     savedComment(CodeUnit.PRE_COMMENT, "next-request");
+  }
+
+  private void testFatalFailure() throws Exception {
+    fault = "fatal";
+    Throwable escaped = null;
+    try {
+      command("comment_set", comment("must-roll-back", "EOL"));
+    } catch (InvocationTargetException failure) {
+      escaped = failure.getCause();
+    }
+    check(escaped instanceof StackOverflowError, "Fatal error did not escape: " + escaped);
+    // The runtime releases the session while this error unwinds. A failure here
+    // would replace the error.
+    Method close = session.getClass().getDeclaredMethod("closeProgram");
+    close.setAccessible(true);
+    close.invoke(session);
+    check(prior.equals(liveComment(CodeUnit.EOL_COMMENT)), "Failed edit was not rolled back");
+    savedComment(CodeUnit.EOL_COMMENT, prior);
   }
 
   private void testStatsCancellation() throws Exception {
@@ -1729,6 +1751,9 @@ public class RequestTransactionProbe extends GhidraScript {
         case "cancel":
         case "native-false":
           testLateFailure(mode);
+          break;
+        case "fatal-failure":
+          testFatalFailure();
           break;
         case "stats-cancel":
           testStatsCancellation();

@@ -116,6 +116,12 @@ fn test_late_error_rolls_back_only_the_failed_request() {
 
 #[test]
 #[serial]
+fn test_fatal_failure_rolls_back_and_is_not_replaced_during_cleanup() {
+    run_transaction_probe("fatal-failure");
+}
+
+#[test]
+#[serial]
 fn test_late_assertion_rolls_back_only_the_failed_request() {
     run_transaction_probe("late-assertion");
 }

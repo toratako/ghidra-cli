@@ -411,7 +411,19 @@ final class CommandDispatcher {
       detail = savedChanges(detail);
       return new Failure(JsonProtocol.errorMessage(e), detail);
     }
-    CommandResponse response = executeCommand(command, entry.handler(), args);
+    CommandResponse response;
+    try {
+      response = executeCommand(command, entry.handler(), args);
+    } catch (Error fatal) {
+      // The runtime releases the Program while this error unwinds. Close the request
+      // first, or that release refuses to save and replaces the error.
+      try {
+        session.finishRequest(false);
+      } catch (Exception | Error cleanup) {
+        fatal.addSuppressed(cleanup);
+      }
+      throw fatal;
+    }
     try {
       ProgramSession.RequestOutcome outcome = session.finishRequest(response instanceof Success);
       if (outcome.rolledBack() && response instanceof Success success) {
