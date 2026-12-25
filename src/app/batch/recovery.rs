@@ -46,7 +46,7 @@ struct Failure<'a> {
     parents: Vec<Location>,
 }
 
-/// What the caller should do next, and why. `action` and `reason` derive from it.
+/// What the caller should do next, and why. The reported wording derives from it.
 #[derive(Clone, Copy, Debug)]
 enum Advice {
     Resume,
@@ -112,9 +112,10 @@ impl Advice {
 
 impl Serialize for Advice {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(2))?;
+        let mut map = serializer.serialize_map(Some(3))?;
         map.serialize_entry("action", self.action())?;
         map.serialize_entry("reason", self.reason())?;
+        map.serialize_entry("message", self.message())?;
         map.end()
     }
 }
@@ -131,7 +132,6 @@ pub(crate) struct Recovery {
     #[serde(skip_serializing_if = "Option::is_none")]
     program: Option<String>,
     working_directory: Option<PathBuf>,
-    message: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     argv: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -212,7 +212,6 @@ fn describe(report: &BatchReport, project: &Path) -> Option<Recovery> {
             .filter(|name| !name.is_empty())
             .map(str::to_owned),
         working_directory: working_directory(),
-        message: advice.message(),
         argv: None,
         job_id: field("job_id").map(str::to_owned),
     })
@@ -311,12 +310,11 @@ pub(crate) fn add_recovery(
         }
         _ => {}
     }
-    recovery.message = recovery.advice.message();
     failure.message.push_str(&format!(
         "\n{}:{}: {}",
         recovery.location.file.display(),
         recovery.location.line,
-        recovery.message
+        recovery.advice.message()
     ));
     if let Some(argv) = &recovery.argv {
         let location = recovery
