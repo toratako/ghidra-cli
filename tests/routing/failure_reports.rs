@@ -329,7 +329,6 @@ fn saved_import_follow_up_messages_and_details_are_exact() {
             .unwrap();
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         let mut error: Value = serde_json::from_slice(&output.stderr).unwrap();
-        // Arguments are embedded as JSON; unescape the path before replacing it.
         let project = serde_json::to_string(&bridge.project).unwrap();
         let text = error["message"].as_str().unwrap();
         error["message"] = json!(text.replace(&project, "\"<project>\""));

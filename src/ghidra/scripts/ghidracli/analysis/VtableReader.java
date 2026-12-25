@@ -19,7 +19,6 @@ final class VtableReader {
   /** A requested slot; offset is counted from the address point. */
   record Slot(long offset, VtableHeaders.Cell cell) {}
 
-  /** One read: the typed slots callers decide on, and the row that is returned on the wire. */
   record Table(Address addressPoint, List<Slot> slots, boolean complete, JsonObject json) {}
 
   private final ProgramSession session;

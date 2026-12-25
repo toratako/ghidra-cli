@@ -19,7 +19,6 @@ final class MemorySources {
 
   record OriginalRead(String hex, JsonArray mappings) {}
 
-  /** Where the preserved bytes behind an address come from, or why there are none. */
   private sealed interface Source {}
 
   /** Preserved bytes correspond one to one, from {@code offset} within {@code file} at start. */
@@ -41,7 +40,6 @@ final class MemorySources {
     Source source();
   }
 
-  /** No block interval holds the address. */
   private record Gap(Unmapped source) implements Lookup {}
 
   private record Interval(MemoryBlock block, Address start, Address end, long length, Source source)

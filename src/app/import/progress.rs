@@ -5,7 +5,6 @@ use crate::ipc::protocol::BridgeJob;
 use serde_json::{json, Value};
 use std::path::Path;
 
-/// How far the program is known to have been imported.
 enum Import {
     NotStarted,
     /// Sent to Ghidra, which may or may not have saved it.
@@ -240,7 +239,6 @@ mod tests {
         assert!(error.to_string().contains("Do not re-import"));
     }
 
-    /// What the transport returns for a sent program request without a response.
     fn unanswered(cause: impl std::error::Error + Send + Sync + 'static) -> anyhow::Error {
         anyhow::Error::new(cause).context(BridgeJob {
             id: "job-id".into(),

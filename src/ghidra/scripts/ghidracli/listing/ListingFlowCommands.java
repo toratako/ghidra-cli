@@ -18,7 +18,6 @@ import java.util.Objects;
 public final class ListingFlowCommands {
   private final ProgramSession session;
 
-  /** What a set request does to the saved fallthrough. */
   private sealed interface Fallthrough {
     record Keep() implements Fallthrough {}
 

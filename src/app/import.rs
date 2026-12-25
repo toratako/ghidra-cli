@@ -16,7 +16,6 @@ use crate::ipc::client::ProgramSelection;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
-/// Decided once, before any side effect.
 #[derive(Clone, Copy)]
 enum Route {
     /// `analyzeHeadless` imports and analyzes, then a bridge opens the result.

@@ -33,7 +33,6 @@ impl OutputFormat {
         matches!(self, Self::Json | Self::JsonCompact | Self::JsonStream)
     }
 
-    /// One JSON document in this format's layout.
     pub fn json_text(self, value: &impl Serialize) -> serde_json::Result<String> {
         match self {
             Self::Json => serde_json::to_string_pretty(value),

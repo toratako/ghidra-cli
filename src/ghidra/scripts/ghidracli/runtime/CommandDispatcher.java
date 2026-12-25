@@ -62,7 +62,6 @@ import java.util.HashMap;
 import java.util.Map;
 
 final class CommandDispatcher {
-  /** What a command's request does around its handler. */
   private enum Boundary {
     /** Only reads an external file: no Program is selected, transacted, or saved. */
     NONE,

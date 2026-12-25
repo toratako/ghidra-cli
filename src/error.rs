@@ -114,14 +114,12 @@ pub(crate) struct Facts {
     pub import_saved: bool,
 }
 
-/// A request whose final response never arrived.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Unanswered {
     Timeout,
     OutcomeUnknown,
 }
 
-/// Why the program state must be inspected before anything is run again.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Inspect {
     Unanswered(Unanswered),
@@ -160,7 +158,6 @@ impl Facts {
         }
     }
 
-    /// Later batch lines must not run, whatever the error policy.
     pub(crate) fn stops_batch(self) -> bool {
         self.timed_out || self.outcome_unknown || self.save_failed || self.transaction_failed
     }
@@ -198,7 +195,6 @@ pub(crate) fn message(error: &anyhow::Error) -> String {
     }
 }
 
-/// The bridge's structured detail, plus the identity of a request that was never answered.
 pub(crate) fn request_detail(error: &anyhow::Error) -> Option<Value> {
     let mut detail = error
         .downcast_ref::<BridgeCommandError>()
@@ -207,7 +203,6 @@ pub(crate) fn request_detail(error: &anyhow::Error) -> Option<Value> {
     detail
 }
 
-/// Mark a request that was never answered and name its job, so the result can be retrieved.
 pub(crate) fn identify_request(error: &anyhow::Error, detail: &mut Option<Value>) {
     if error.downcast_ref::<BridgeOutcomeUnknownError>().is_some()
         || error.downcast_ref::<BridgeTimeoutError>().is_some()

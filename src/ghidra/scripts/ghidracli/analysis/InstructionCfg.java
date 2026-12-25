@@ -73,7 +73,6 @@ public final class InstructionCfg {
     }
   }
 
-  /** Unwinds the whole scan when the shared row budget is spent. */
   private static final class EdgeLimitReached extends Exception {
     EdgeLimitReached() {
       super(null, null, false, false);

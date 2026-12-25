@@ -46,7 +46,6 @@ pub enum Selected {
     Open(String),
 }
 
-/// What a trusted response says about its command.
 #[derive(Debug)]
 pub(crate) enum Reply {
     Success(serde_json::Value),

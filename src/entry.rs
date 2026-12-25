@@ -1,5 +1,3 @@
-//! Process entry: parsing, logging, dispatch, and error/exit reporting.
-
 use crate::app::{self, run_command};
 use crate::cli::Cli;
 use crate::error;

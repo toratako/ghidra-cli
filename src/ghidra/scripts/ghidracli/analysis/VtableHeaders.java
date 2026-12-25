@@ -17,7 +17,6 @@ import java.math.BigInteger;
  * Reads ABI fields without registering data types, applying markup, or validating a class graph.
  */
 final class VtableHeaders {
-  /** One field read from a table or its header: what later steps decide on, beside its wire row. */
   sealed interface Cell {
     JsonObject row();
 

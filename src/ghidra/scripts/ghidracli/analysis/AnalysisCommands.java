@@ -29,7 +29,6 @@ public final class AnalysisCommands {
     this.session = session;
   }
 
-  /** Which work one analysis_run request asks for, before any address is resolved. */
   private sealed interface Scope {
     record Full() implements Scope {}
 

@@ -37,7 +37,6 @@ public final class ProgramExportCommands {
   private static final String LISTING_LIMITATION =
       "The output is a formatted listing, not a restorable program database.";
 
-  /** The formats Ghidra's exporters write, with what each one leaves out. */
   private enum Format {
     XML(
         XmlExporter::new,

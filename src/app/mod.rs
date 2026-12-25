@@ -43,7 +43,6 @@ pub(super) fn run_command(cli: Cli, output: Output) -> anyhow::Result<()> {
     }
 }
 
-/// Commands that manage local files or the bridge itself, outside any program request.
 fn is_local(command: &Commands) -> bool {
     matches!(
         command,
@@ -117,7 +116,6 @@ fn run_with_bridge(cli: &Cli, output: Output) -> anyhow::Result<()> {
     }
 }
 
-/// The query of a command that accepts query options, or None for one that does not.
 fn parse_command_query(command: &Commands) -> anyhow::Result<Option<Query>> {
     execute::validate_command_syntax(command)?;
     extract_query_options(command)

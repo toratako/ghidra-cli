@@ -226,7 +226,6 @@ pub fn is_pid_alive(pid: u32) -> bool {
     }
 }
 
-/// The recorded process, if it is still running.
 fn live_pid(project_path: &Path, alive: impl FnOnce(u32) -> bool) -> Result<Option<u32>> {
     Ok(read_pid_file(project_path)?.filter(|pid| alive(*pid)))
 }
@@ -265,7 +264,6 @@ struct StartupLockGuard {
     _file: std::fs::File,
 }
 
-/// How long an operation waits for another holder of the lifecycle lock.
 const LIFECYCLE_LOCK_WAIT: Duration = Duration::from_secs(60);
 
 fn acquire_startup_lock(project_path: &Path) -> Result<StartupLockGuard> {
@@ -347,7 +345,6 @@ fn acquire_file_lock(
     }
 }
 
-/// The discovery files and the process they name, read together.
 enum Discovery {
     /// No files, or the recorded process has exited.
     NotRunning,
@@ -411,8 +408,6 @@ pub fn is_bridge_running(project_path: &Path) -> Option<u16> {
 
 /// Ensure a bridge is running for the given project.
 /// Returns the port number to connect to.
-///
-/// Start the project's bridge, or return the one already running.
 ///
 /// Safe for concurrent callers: uses a per-project startup lock so that
 /// only one process spawns analyzeHeadless. The others wait and reuse the

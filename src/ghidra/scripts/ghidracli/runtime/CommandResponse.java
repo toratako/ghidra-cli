@@ -3,7 +3,6 @@ package ghidracli.runtime;
 import com.google.gson.JsonObject;
 import ghidracli.protocol.JsonProtocol;
 
-/** What a program command produced, until it is encoded for the wire. */
 sealed interface CommandResponse {
   record Success(JsonObject data) implements CommandResponse {}
 

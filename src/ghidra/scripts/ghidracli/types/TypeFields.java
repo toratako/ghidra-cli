@@ -14,7 +14,6 @@ import java.util.Objects;
 final class TypeFields {
   private TypeFields() {}
 
-  /** The one field selection a request names: --offset, --ordinal, or --field. */
   sealed interface Selector {
     /** Selectors that also apply to unions, whose members have no distinct offsets. */
     sealed interface Member extends Selector {}
@@ -25,7 +24,6 @@ final class TypeFields {
 
     record Name(String value) implements Member {}
 
-    /** The request argument that made the selection. */
     default String key() {
       return switch (this) {
         case Offset offset -> "offset";

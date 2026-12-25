@@ -70,7 +70,6 @@ final class JobScheduler {
       this.command = command;
     }
 
-    /** Null for a command that belongs to the program lane. */
     static Control parse(String command) {
       for (Control control : values()) {
         if (control.command.equals(command)) return control;

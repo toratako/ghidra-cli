@@ -391,7 +391,6 @@ fn kill_process_tree_kills_whole_group() {
     );
 }
 
-/// Run a launcher that fails before readiness and return the reported error.
 #[cfg(unix)]
 fn failed_launch(script: &str) -> (tempfile::TempDir, crate::ipc::protocol::BridgeCommandError) {
     use std::os::unix::fs::PermissionsExt;
@@ -455,7 +454,6 @@ fn failed_launch_reports_the_stderr_tail_and_the_script_load_hint() {
 #[cfg(unix)]
 #[test]
 fn failed_launch_prefers_the_last_stdout_error_and_keeps_early_hint_markers() {
-    // Both halves of the class-loading signature scroll out of the bounded tail.
     let (_root, error) = failed_launch(
         "echo 'ClassNotFoundException: GhidraCliBridge'\necho 'ignored' >&2\ni=0; while [ $i -lt 40 ]; do echo \"line $i\"; i=$((i+1)); done\necho 'SEVERE last failure'\necho trailing",
     );

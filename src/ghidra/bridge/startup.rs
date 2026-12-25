@@ -326,10 +326,8 @@ fn startup_diagnostic(line: &str) -> Option<crate::ipc::protocol::BridgeCommandE
     })
 }
 
-/// Why the launched bridge never became ready.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LaunchFailure {
-    /// The child process exited first.
     Exited,
     /// The absolute launch safety cap was exceeded while the child was alive.
     TimedOut,

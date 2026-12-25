@@ -24,7 +24,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** The output files a script run must leave behind, and the manifest describing each one. */
 final class ArtifactManifest {
   /** {@code minRows} above zero implies a row-countable path. */
   private record Expected(String path, String schema, long minRows) {}
@@ -101,7 +100,6 @@ final class ArtifactManifest {
     return err;
   }
 
-  /** Existence, size, row count, checksum, and provenance of one output file. */
   private JsonObject manifest(Expected expected, List<String> failures) throws CancelledException {
     JsonObject m = new JsonObject();
     File f = new File(expected.path()).getAbsoluteFile();

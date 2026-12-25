@@ -19,7 +19,6 @@ pub fn parse_filter(input: &str) -> Result<Filter> {
     })
 }
 
-/// The first nested pair of a rule whose grammar always produces one.
 fn operand(pair: Pair<Rule>) -> Pair<Rule> {
     pair.into_inner()
         .next()

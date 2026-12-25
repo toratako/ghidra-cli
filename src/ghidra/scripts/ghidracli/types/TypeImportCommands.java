@@ -231,7 +231,6 @@ public final class TypeImportCommands {
     }
   }
 
-  /** Overwrite existing types only with the definitions this import owns. */
   private static DataTypeConflictHandler replacing(Predicate<DataType> owned) {
     return new DataTypeConflictHandler() {
       @Override

@@ -10,7 +10,6 @@ use crate::terminal::write_stdout;
 use serde::Serialize;
 use std::io::{IsTerminal, Write};
 
-/// How this invocation reports, decided once before the command runs.
 #[derive(Clone, Copy)]
 pub(crate) struct Output {
     pub format: OutputFormat,

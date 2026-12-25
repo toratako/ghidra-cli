@@ -9,7 +9,6 @@ use crate::terminal::write_stdout;
 use serde_json::{json, Value};
 use std::path::Path;
 
-/// Bridge lifecycle and health. None of these auto-start a bridge for another command.
 pub(super) fn handle_bridge_command(
     cli: &Cli,
     command: &BridgeCommands,

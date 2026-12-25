@@ -133,7 +133,6 @@ impl BridgeExecution {
     }
 }
 
-/// How a command relates to the program selected in the bridge.
 pub(super) enum ProgramScope {
     /// Reads a file of its own, so the bridge keeps whatever program it has open.
     File,

@@ -1,5 +1,3 @@
-//! The batch report, typed until an output boundary serializes it.
-
 use super::recovery::Recovery;
 use crate::error::Facts;
 use serde::Serialize;
@@ -16,7 +14,6 @@ pub(crate) struct BatchReport {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Body {
-    /// Preflight failed, so no command ran.
     Rejected(Vec<ValidationError>),
     Ran {
         rows: Vec<Row>,
@@ -25,7 +22,6 @@ pub(crate) enum Body {
     },
 }
 
-/// One attempted command.
 #[derive(Clone, Debug)]
 pub(crate) struct Row {
     pub line: usize,

@@ -381,7 +381,6 @@ fn inputs() -> Inputs {
     }
 }
 
-/// The status as reported in structured diagnostics.
 fn status(error: &GhidraError) -> serde_json::Value {
     match error {
         GhidraError::Installation(e) => serde_json::json!(e.status),

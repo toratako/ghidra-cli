@@ -104,7 +104,6 @@ pub(crate) fn resolve_launch(
     })
 }
 
-/// The program and JVM setup, before the headless arguments.
 fn command_for(
     launch: &Launch,
     headless_maxmem: Option<OsString>,

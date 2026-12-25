@@ -46,7 +46,6 @@ impl Query {
         })
     }
 
-    /// Filter, sort, page, and project rows the caller already fetched, or count them.
     pub fn apply(&self, rows: Vec<JsonValue>) -> Result<Data> {
         let mut rows = self.select_rows(rows)?;
         if self.count_only {
