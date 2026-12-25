@@ -226,6 +226,11 @@ pub fn is_pid_alive(pid: u32) -> bool {
     }
 }
 
+/// The recorded process, if it is still running.
+fn live_pid(project_path: &Path, alive: impl FnOnce(u32) -> bool) -> Result<Option<u32>> {
+    Ok(read_pid_file(project_path)?.filter(|pid| alive(*pid)))
+}
+
 /// Clean up discovery for a confirmed dead process under the lifecycle lock.
 pub fn cleanup_stale_files(project_path: &Path) -> Result<()> {
     let _lock = acquire_startup_lock(project_path)?;
@@ -233,10 +238,8 @@ pub fn cleanup_stale_files(project_path: &Path) -> Result<()> {
 }
 
 fn cleanup_stale_files_locked(project_path: &Path) -> Result<()> {
-    let pid = read_pid_file(project_path)?;
-    if let Some(pid) = pid {
-        anyhow::ensure!(
-            !is_pid_alive(pid),
+    if let Some(pid) = live_pid(project_path, is_pid_alive)? {
+        anyhow::bail!(
             "Bridge process {pid} is still alive; preserving discovery and project locks"
         );
     }
@@ -326,20 +329,47 @@ fn acquire_file_lock(
     }
 }
 
+/// The discovery files and the process they name, read together.
+enum Discovery {
+    /// No files, or the recorded process has exited.
+    NotRunning,
+    Live {
+        port: u16,
+        pid: u32,
+    },
+    /// A live process whose port file is missing.
+    LiveWithoutPort {
+        pid: u32,
+    },
+    /// A port file that no recorded process vouches for.
+    PortWithoutPid,
+}
+
+impl Discovery {
+    fn read(project_path: &Path) -> Result<Self> {
+        let port = read_port_file(project_path)?;
+        let pid = read_pid_file(project_path)?;
+        Ok(match (port, pid) {
+            (None, None) => Self::NotRunning,
+            (Some(_), None) => Self::PortWithoutPid,
+            (_, Some(pid)) if !is_pid_alive(pid) => Self::NotRunning,
+            (Some(port), Some(pid)) => Self::Live { port, pid },
+            (None, Some(pid)) => Self::LiveWithoutPort { pid },
+        })
+    }
+}
+
 /// Resolve a live discovered process without treating discovery or connection
 /// failures as proof that there are no pending changes to save.
 pub(crate) fn discover_bridge_port(project_path: &Path) -> Result<Option<u16>> {
-    let port = read_port_file(project_path)?;
-    let pid = read_pid_file(project_path)?;
-    match (port, pid) {
-        (None, None) => Ok(None),
-        (_, Some(pid)) if !is_pid_alive(pid) => Ok(None),
-        (Some(port), Some(_)) => Ok(Some(port)),
-        (None, Some(pid)) => anyhow::bail!(
+    match Discovery::read(project_path)? {
+        Discovery::NotRunning => Ok(None),
+        Discovery::Live { port, .. } => Ok(Some(port)),
+        Discovery::LiveWithoutPort { pid } => anyhow::bail!(
             "Bridge process {pid} is still alive but its port file is missing; cannot confirm bridge state for {}",
             project_path.display()
         ),
-        (Some(_), None) => anyhow::bail!(
+        Discovery::PortWithoutPid => anyhow::bail!(
             "Bridge port file exists without a PID file; cannot confirm bridge state for {}",
             project_path.display()
         ),
@@ -488,19 +518,21 @@ fn stop_bridge_with<T>(
         } else { error }
     })?;
     check_deadline(now())?;
-    let pid = read_pid_file(project_path)?;
-    if let Some(pid) = pid.filter(|pid| check_alive(*pid)) {
+    if let Some(pid) = live_pid(project_path, &mut check_alive)? {
         let port = read_port_file(project_path)?.ok_or_else(||
             anyhow::anyhow!("Bridge process {pid} is alive but its port is unavailable; preserving project state"))?;
         check_deadline(now())?;
-        let shutdown_result = request_shutdown(port, deadline);
-        if shutdown_result.as_ref().err().is_some_and(|error| {
-            error
-                .downcast_ref::<crate::ipc::protocol::BridgeCommandError>()
-                .is_some_and(|error| error.detail["save_failed"] == true)
-        }) {
-            return Err(shutdown_result.unwrap_err());
-        }
+        let shutdown_result = match request_shutdown(port, deadline) {
+            // The bridge refused to stop and stays running.
+            Err(error)
+                if error
+                    .downcast_ref::<crate::ipc::protocol::BridgeCommandError>()
+                    .is_some_and(|error| error.detail["save_failed"] == true) =>
+            {
+                return Err(error)
+            }
+            result => result,
+        };
         // Exit alone cannot confirm a successful final save: the JVM may have
         // crashed before replying. Preserve that uncertainty for archive callers.
         loop {
@@ -530,20 +562,13 @@ fn stop_bridge_with<T>(
 
 /// Get bridge status for a project.
 pub fn bridge_status(project_path: &Path) -> Result<BridgeStatus> {
-    let port = read_port_file(project_path)?;
-    let pid = read_pid_file(project_path)?;
-
-    if let (Some(port), Some(pid)) = (port, pid) {
-        if is_pid_alive(pid) {
-            let client = BridgeClient::new(port);
-            if client.ping().unwrap_or(false) {
-                return Ok(BridgeStatus::Running { port, pid });
-            }
+    // Status is observational. Cleanup belongs to locked lifecycle operations.
+    Ok(match Discovery::read(project_path)? {
+        Discovery::Live { port, pid } if BridgeClient::new(port).ping().unwrap_or(false) => {
+            BridgeStatus::Running { port, pid }
         }
-        // Status is observational. Cleanup belongs to locked lifecycle operations.
-    }
-
-    Ok(BridgeStatus::Stopped)
+        _ => BridgeStatus::Stopped,
+    })
 }
 
 /// Bridge status

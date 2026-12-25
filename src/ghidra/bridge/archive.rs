@@ -196,9 +196,9 @@ fn annotate(
             GarOperation::Restore => "archive",
         };
         detail[file_key] = json!(file.to_string_lossy());
-        detail["bridge_state"] = json!(match super::read_pid_file(project) {
-            Ok(Some(pid)) if super::is_pid_alive(pid) => "running",
-            Ok(_) => "stopped",
+        detail["bridge_state"] = json!(match super::live_pid(project, super::is_pid_alive) {
+            Ok(Some(_)) => "running",
+            Ok(None) => "stopped",
             Err(_) => "unknown",
         });
         let message = format!("{error:#}");

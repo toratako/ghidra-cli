@@ -439,3 +439,88 @@ fn unrepresentable_shutdown_deadline_fails_before_lifecycle_work() {
     assert!(error.to_string().contains("GHIDRA_CLI_SHUTDOWN_TIMEOUT"));
     assert!(error.to_string().contains("too large"));
 }
+
+/// Every partial discovery state is inconclusive to callers that act on the
+/// bridge, reported as stopped by status, and removable once no process is live.
+#[test]
+fn partial_discovery_states_are_read_consistently_by_every_lifecycle_operation() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("partial-discovery");
+    let pid_path = pid_file_path(&project).unwrap();
+    let port_path = port_file_path(&project).unwrap();
+    let write = |port: Option<&str>, pid: Option<String>| {
+        for (path, value) in [(&port_path, port.map(str::to_owned)), (&pid_path, pid)] {
+            match value {
+                Some(value) => std::fs::write(path, value).unwrap(),
+                None => remove_if_present(path).unwrap(),
+            }
+        }
+    };
+    let live = std::process::id().to_string();
+    let stopped = |project: &Path| {
+        assert!(matches!(
+            bridge_status(project).unwrap(),
+            BridgeStatus::Stopped
+        ));
+    };
+
+    write(Some("12345"), None);
+    stopped(&project);
+    assert_eq!(
+        discover_bridge_port(&project).unwrap_err().to_string(),
+        format!(
+            "Bridge port file exists without a PID file; cannot confirm bridge state for {}",
+            project.display()
+        )
+    );
+    cleanup_stale_files(&project).unwrap();
+    assert!(!port_path.exists());
+
+    write(None, Some(live.clone()));
+    stopped(&project);
+    assert_eq!(
+        discover_bridge_port(&project).unwrap_err().to_string(),
+        format!(
+            "Bridge process {live} is still alive but its port file is missing; cannot confirm bridge state for {}",
+            project.display()
+        )
+    );
+    assert_eq!(
+        stop_bridge_with_timeout(&project, Some(Duration::from_secs(5)))
+            .unwrap_err()
+            .to_string(),
+        format!(
+            "Bridge process {live} is alive but its port is unavailable; preserving project state"
+        )
+    );
+    assert!(cleanup_stale_files(&project).is_err());
+    assert!(pid_path.exists());
+
+    // A corrupt port blocks readers of the port, not removal of files that no
+    // live process owns.
+    write(Some("not-a-port"), None);
+    assert!(bridge_status(&project).is_err());
+    assert!(discover_bridge_port(&project).is_err());
+    stop_bridge_with_timeout(&project, Some(Duration::from_secs(5))).unwrap();
+    assert!(!port_path.exists());
+
+    // With both files corrupt, observers report the port and lifecycle
+    // operations the PID.
+    write(Some("not-a-port"), Some("not-a-pid".to_owned()));
+    for error in [
+        bridge_status(&project).unwrap_err(),
+        discover_bridge_port(&project).unwrap_err(),
+    ] {
+        assert!(error.to_string().contains("port file"), "{error:#}");
+    }
+    for error in [
+        stop_bridge_with_timeout(&project, Some(Duration::from_secs(5))).unwrap_err(),
+        cleanup_stale_files(&project).unwrap_err(),
+    ] {
+        assert!(error.to_string().contains("PID file"), "{error:#}");
+    }
+
+    write(None, None);
+    stopped(&project);
+    assert_eq!(discover_bridge_port(&project).unwrap(), None);
+}
