@@ -412,7 +412,7 @@ final class JobScheduler {
   }
 
   private JsonObject handleJobStatus(JsonObject args) {
-    if (args != null && args.has("job_id") && !args.get("job_id").isJsonNull()) {
+    if (args.has("job_id") && !args.get("job_id").isJsonNull()) {
       String id = jobId(args);
       JobRecord record = jobs.get(id);
       if (record == null) {
@@ -434,7 +434,7 @@ final class JobScheduler {
     JsonObject result;
     synchronized (lifecycleLock) {
       results.expire(System.currentTimeMillis());
-      if (args != null && args.has("job_id") && !args.get("job_id").isJsonNull()) {
+      if (args.has("job_id") && !args.get("job_id").isJsonNull()) {
         target = jobs.get(jobId(args));
       } else {
         target = activeJob;
@@ -529,10 +529,7 @@ final class JobScheduler {
     JsonArray recent = new JsonArray();
     Iterator<String> ids = completedJobIds.descendingIterator();
     while (ids.hasNext() && recent.size() < MAX_STATUS_JOBS) {
-      JobRecord record = jobs.get(ids.next());
-      if (record != null) {
-        recent.add(record.toJson(-1));
-      }
+      recent.add(jobs.get(ids.next()).toJson(-1));
     }
     result.add("recent_jobs", recent);
   }
@@ -543,9 +540,7 @@ final class JobScheduler {
     record.finish(now, error, results.retain(snapshot, now));
     completedJobIds.addLast(record.id);
     while (completedJobIds.size() > JobResultStore.MAX_JOBS) {
-      String expired = completedJobIds.pollFirst();
-      JobRecord removed = expired == null ? null : jobs.remove(expired);
-      if (removed != null) results.forget(removed.result());
+      results.forget(jobs.remove(completedJobIds.pollFirst()).result());
     }
   }
 

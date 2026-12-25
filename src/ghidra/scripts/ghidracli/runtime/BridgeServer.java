@@ -15,7 +15,6 @@ import java.io.PrintWriter;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.net.SocketException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
@@ -140,21 +139,13 @@ final class BridgeServer {
           rejectClient(client, "Bridge has too many concurrent clients; retry shortly");
         }
       }
-    } catch (SocketException e) {
-      if (!shutdownComplete.getAsBoolean()) {
-        errors.accept("Accept error: " + e.getMessage());
-        shutdown.run();
-      }
     } catch (IOException e) {
       if (!shutdownComplete.getAsBoolean()) {
         errors.accept("Accept error: " + e.getMessage());
         shutdown.run();
       }
     } finally {
-      ExecutorService executor = connectionExecutor;
-      if (executor != null) {
-        executor.shutdown();
-      }
+      connectionExecutor.shutdown();
     }
   }
 
@@ -275,13 +266,10 @@ final class BridgeServer {
   }
 
   void closeServerSocket() {
-    ServerSocket socket = serverSocket;
-    if (socket != null && !socket.isClosed()) {
-      try {
-        socket.close();
-      } catch (IOException ignored) {
-        // Best-effort cleanup during JVM teardown.
-      }
+    try {
+      serverSocket.close();
+    } catch (IOException ignored) {
+      // Best-effort cleanup during JVM teardown.
     }
   }
 }
