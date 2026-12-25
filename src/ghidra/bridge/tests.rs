@@ -544,6 +544,9 @@ fn a_concurrent_start_outwaits_a_launch_using_its_whole_budget() {
                     elapsed.set(elapsed.get() + Duration::from_secs(1));
                     if releases_after.is_some_and(|after| elapsed.get() >= after) {
                         holder = None;
+                        // A child that another test is spawning can share the lock
+                        // until it execs, which takes real time.
+                        std::thread::sleep(Duration::from_millis(20));
                     }
                 },
             );
