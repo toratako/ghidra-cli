@@ -81,6 +81,20 @@ pub struct Cli {
     pub java_home: Option<std::path::PathBuf>,
 }
 
+impl Cli {
+    /// The program this command names, by operand or by --program.
+    ///
+    /// `project` needs no such accessor. Both options are global, so clap copies
+    /// the one nearest to the subcommand here, wherever it was written.
+    pub fn target_program(&self) -> Option<&str> {
+        let operand = match &self.command {
+            Commands::Program(command) => command.name_operand(),
+            _ => None,
+        };
+        operand.or(self.program.as_deref())
+    }
+}
+
 #[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
 pub enum Commands {
     /// Project management commands

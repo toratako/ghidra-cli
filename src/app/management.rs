@@ -1,76 +1,66 @@
 use super::output::Output;
 use super::project::{load_config, resolve_project_path};
-use crate::cli::{self, BridgeCommands, Cli, Commands, JobCommands};
+use crate::cli::{BridgeCommands, Cli, JobCommands};
+use crate::config::Config;
 use crate::ghidra::bridge::{self, BridgeStartMode, BridgeStatus};
 use crate::ghidra::installation::Installation;
 use crate::ipc::client::{BridgeClient, ProgramSelection};
 use crate::terminal::write_stdout;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-/// Dispatch bridge lifecycle and job commands without auto-starting a bridge.
-pub(crate) fn handle_management_command(cli: Cli) -> anyhow::Result<()> {
-    // Global --project/--program flags serve as fallbacks for subcommand-level args
-    let global_project = cli.project.clone();
-    let global_program = cli.program.clone();
-    let projects_dir = cli.projects_dir.clone();
-    let output = Output::new(&cli);
-    let result = match cli.command {
-        Commands::Bridge(BridgeCommands::Start { project, program }) => handle_bridge_start(
-            project.or(global_project),
-            program.or(global_program),
-            &projects_dir,
-            output,
-        ),
-        Commands::Bridge(BridgeCommands::Stop { project }) => {
-            handle_bridge_stop(project.or(global_project), &projects_dir, output)
+/// Bridge lifecycle and health. None of these auto-start a bridge for another command.
+pub(super) fn handle_bridge_command(cli: &Cli, command: &BridgeCommands) -> anyhow::Result<()> {
+    let output = Output::new(cli);
+    let config = load_config(&cli.projects_dir)?;
+    let project_path = resolve_project_path(&cli.project, &config)?;
+    let program = || {
+        cli.program
+            .clone()
+            .or_else(|| config.default_program.clone())
+    };
+    let result = match command {
+        BridgeCommands::Start { .. } => bridge_start(&project_path, &config, program(), output)?,
+        BridgeCommands::Stop { .. } => bridge_stop(&project_path, output)?,
+        BridgeCommands::Restart { .. } => {
+            bridge_restart(&project_path, &config, program(), output)?
         }
-        Commands::Bridge(BridgeCommands::Restart { project, program }) => handle_bridge_restart(
-            project.or(global_project),
-            program.or(global_program),
-            &projects_dir,
-            output,
-        ),
-        Commands::Bridge(BridgeCommands::Status { project }) => {
-            handle_bridge_status(project.or(global_project), &projects_dir)
-        }
-        Commands::Bridge(BridgeCommands::Ping { project }) => {
-            handle_bridge_ping(project.or(global_project), &projects_dir)
-        }
-        Commands::Job(JobCommands::List { project }) => {
-            return handle_job_query(project.or(global_project), &projects_dir, None, output)
-        }
-        Commands::Job(JobCommands::Get { job_id, project }) => {
-            return handle_job_query(
-                project.or(global_project),
-                &projects_dir,
-                Some(job_id),
-                output,
-            )
-        }
-        Commands::Job(JobCommands::Cancel { job_id, project }) => {
-            return handle_job_cancel(project.or(global_project), &projects_dir, job_id, output)
-        }
-        Commands::Job(JobCommands::Result { job_id, project }) => {
-            return handle_job_result(project.or(global_project), &projects_dir, &job_id, output)
-        }
-        _ => unreachable!(),
-    }?;
+        BridgeCommands::Status { .. } => bridge_status(&project_path)?,
+        BridgeCommands::Ping { .. } => bridge_ping(&project_path)?,
+    };
     output.result(&result, result["message"].as_str().unwrap_or_default())
 }
 
-/// Start the bridge for a project.
-fn handle_bridge_start(
-    project: Option<String>,
+pub(super) fn handle_job_command(cli: &Cli, command: &JobCommands) -> anyhow::Result<()> {
+    let output = Output::new(cli);
+    let config = load_config(&cli.projects_dir)?;
+    let project_path = resolve_project_path(&cli.project, &config)?;
+    match command {
+        JobCommands::List { .. } => job_query(&project_path, None, output),
+        JobCommands::Get { job_id, .. } => job_query(&project_path, Some(job_id), output),
+        JobCommands::Cancel { job_id, .. } => job_cancel(&project_path, job_id.as_deref(), output),
+        JobCommands::Result { job_id, .. } => job_result(&project_path, job_id, output),
+    }
+}
+
+/// Connect to a bridge that must already run; `advice` completes the error.
+fn running_bridge(project_path: &Path, advice: &str) -> anyhow::Result<(u16, BridgeClient)> {
+    let port = bridge::is_bridge_running(project_path).ok_or_else(|| {
+        anyhow::anyhow!(
+            "No bridge running for project: {}{advice}",
+            project_path.display()
+        )
+    })?;
+    Ok((port, BridgeClient::new(port)))
+}
+
+fn bridge_start(
+    project_path: &Path,
+    config: &Config,
     program: Option<String>,
-    projects_dir: &Option<PathBuf>,
     output: Output,
 ) -> anyhow::Result<Value> {
-    let config = load_config(projects_dir)?;
-    let project_path = resolve_project_path(&project, &config)?;
-
-    // Check if bridge is already running
-    if let Some(port) = bridge::is_bridge_running(&project_path) {
+    if let Some(port) = bridge::is_bridge_running(project_path) {
         return Ok(
             json!({"state": "running", "project": project_path, "port": port,
             "message": format!("Bridge is already running for project: {}", project_path.display())}),
@@ -78,10 +68,12 @@ fn handle_bridge_start(
     }
 
     let installation = config.get_ghidra_installation()?;
-
-    // Determine start mode
-    let mode = bridge_start_mode(program.or(config.default_program));
-    start_bridge_result(&project_path, &installation, mode, output)
+    start_bridge_result(
+        project_path,
+        &installation,
+        bridge_start_mode(program),
+        output,
+    )
 }
 
 fn bridge_start_mode(program: Option<String>) -> BridgeStartMode {
@@ -111,35 +103,29 @@ fn start_bridge_result(
 }
 
 /// Validate the replacement runtime and its budgets before shutting down the existing bridge.
-fn handle_bridge_restart(
-    project: Option<String>,
+fn bridge_restart(
+    project_path: &Path,
+    config: &Config,
     program: Option<String>,
-    projects_dir: &Option<PathBuf>,
     output: Output,
 ) -> anyhow::Result<Value> {
-    let config = load_config(projects_dir)?;
-    let project_path = resolve_project_path(&project, &config)?;
     let installation = config.get_ghidra_installation()?;
     bridge::resolve_launch_jdk(&installation, config.get_java_home())?;
     config.get_launch_timeout()?;
-    let mode = bridge_start_mode(program.or(config.default_program));
 
     output.progress("Stopping bridge...");
-    bridge::stop_bridge(&project_path)?;
-    start_bridge_result(&project_path, &installation, mode, output)
+    bridge::stop_bridge(project_path)?;
+    start_bridge_result(
+        project_path,
+        &installation,
+        bridge_start_mode(program),
+        output,
+    )
 }
 
-/// Stop the bridge for a project.
-fn handle_bridge_stop(
-    project: Option<String>,
-    projects_dir: &Option<PathBuf>,
-    output: Output,
-) -> anyhow::Result<Value> {
-    let config = load_config(projects_dir)?;
-    let project_path = resolve_project_path(&project, &config)?;
-
+fn bridge_stop(project_path: &Path, output: Output) -> anyhow::Result<Value> {
     output.progress("Stopping bridge...");
-    bridge::stop_bridge(&project_path)?;
+    bridge::stop_bridge(project_path)?;
     let message = "Bridge stopped";
     Ok(json!({"state": "stopped", "project": project_path, "message": message}))
 }
@@ -155,17 +141,8 @@ pub(super) fn program_save_result(
     cli: &Cli,
     selection: &ProgramSelection,
 ) -> anyhow::Result<(Value, String)> {
-    let Commands::Program(cli::ProgramCommands::Save(args)) = &cli.command else {
-        unreachable!("handle_program_save dispatched for a non-Save Program command");
-    };
-    let project = args.project.clone().or_else(|| cli.project.clone());
-    let program = args
-        .name
-        .clone()
-        .or_else(|| args.program.clone())
-        .or_else(|| cli.program.clone());
     let config = load_config(&cli.projects_dir)?;
-    let project_path = resolve_project_path(&project, &config)?;
+    let project_path = resolve_project_path(&cli.project, &config)?;
     let Some(port) = bridge::discover_bridge_port(&project_path)? else {
         return Ok((
             json!({"saved": false, "state": "stopped", "project": project_path}),
@@ -178,7 +155,7 @@ pub(super) fn program_save_result(
     // Recovery must remain available before upgrading a bridge's capabilities.
     // Never restart or replay an edit merely to retry a pending save.
     let mut client = BridgeClient::new(port).with_selection(selection.clone());
-    if let Some(program) = program {
+    if let Some(program) = cli.target_program() {
         super::require_program_protocol(&client.bridge_info()?)?;
         client = client.with_program(program);
     }
@@ -195,14 +172,9 @@ pub(super) fn program_save_result(
 }
 
 /// Get bridge status for a project. A stopped bridge is a valid status result.
-fn handle_bridge_status(
-    project: Option<String>,
-    projects_dir: &Option<PathBuf>,
-) -> anyhow::Result<Value> {
+fn bridge_status(project_path: &Path) -> anyhow::Result<Value> {
     use std::fmt::Write;
-    let config = load_config(projects_dir)?;
-    let project_path = resolve_project_path(&project, &config)?;
-    match bridge::bridge_status(&project_path)? {
+    match bridge::bridge_status(project_path)? {
         BridgeStatus::Running { port, pid } => {
             let mut result =
                 json!({"state": "running", "pid": pid, "port": port, "project": project_path});
@@ -244,21 +216,14 @@ fn handle_bridge_status(
 }
 
 /// Ping is a health probe: absence or a negative response is a failure.
-fn handle_bridge_ping(
-    project: Option<String>,
-    projects_dir: &Option<PathBuf>,
-) -> anyhow::Result<Value> {
-    let config = load_config(projects_dir)?;
-    let project_path = resolve_project_path(&project, &config)?;
-    let port = bridge::is_bridge_running(&project_path).ok_or_else(|| {
-        anyhow::anyhow!(
-            "No bridge running for project: {}. Run 'ghidra-cli bridge start --project {}'.",
-            project_path.display(),
-            project_path.display()
-        )
-    })?;
+fn bridge_ping(project_path: &Path) -> anyhow::Result<Value> {
+    let advice = format!(
+        ". Run 'ghidra-cli bridge start --project {}'.",
+        project_path.display()
+    );
+    let (port, client) = running_bridge(project_path, &advice)?;
     anyhow::ensure!(
-        BridgeClient::new(port).ping()?,
+        client.ping()?,
         "Bridge is not responding. Check 'ghidra-cli bridge status' and restart the bridge."
     );
     Ok(
@@ -266,20 +231,10 @@ fn handle_bridge_ping(
     )
 }
 
-fn handle_job_query(
-    project: Option<String>,
-    projects_dir: &Option<PathBuf>,
-    job_id: Option<String>,
-    output: Output,
-) -> anyhow::Result<()> {
-    let config = load_config(projects_dir)?;
-    let project_path = resolve_project_path(&project, &config)?;
-    let port = bridge::is_bridge_running(&project_path).ok_or_else(|| {
-        anyhow::anyhow!("No bridge running for project: {}", project_path.display())
-    })?;
-    let client = BridgeClient::new(port);
+fn job_query(project_path: &Path, job_id: Option<&str>, output: Output) -> anyhow::Result<()> {
+    let (_, client) = running_bridge(project_path, "")?;
     let jobs = if job_id.is_some() {
-        client.job_status(job_id.as_deref())?
+        client.job_status(job_id)?
     } else {
         client.status()?
     };
@@ -354,18 +309,9 @@ fn format_bridge_job(label: &str, job: &serde_json::Value) -> String {
     details
 }
 
-fn handle_job_cancel(
-    project: Option<String>,
-    projects_dir: &Option<PathBuf>,
-    job_id: Option<String>,
-    output: Output,
-) -> anyhow::Result<()> {
-    let config = load_config(projects_dir)?;
-    let project_path = resolve_project_path(&project, &config)?;
-    let port = bridge::is_bridge_running(&project_path).ok_or_else(|| {
-        anyhow::anyhow!("No bridge running for project: {}", project_path.display())
-    })?;
-    let result = BridgeClient::new(port).cancel_job(job_id.as_deref())?;
+fn job_cancel(project_path: &Path, job_id: Option<&str>, output: Output) -> anyhow::Result<()> {
+    let (_, client) = running_bridge(project_path, "")?;
+    let result = client.cancel_job(job_id)?;
     if output.json {
         output.result(&result, "")?;
     } else {
@@ -386,18 +332,12 @@ fn handle_job_cancel(
     Ok(())
 }
 
-fn handle_job_result(
-    project: Option<String>,
-    projects_dir: &Option<PathBuf>,
-    job_id: &str,
-    output: Output,
-) -> anyhow::Result<()> {
-    let config = load_config(projects_dir)?;
-    let project_path = resolve_project_path(&project, &config)?;
-    let port = bridge::is_bridge_running(&project_path).ok_or_else(|| {
-        anyhow::anyhow!("No bridge running for project: {}. Job results are retained only while that bridge is running.", project_path.display())
-    })?;
-    let result = BridgeClient::new(port).job_result(job_id)?;
+fn job_result(project_path: &Path, job_id: &str, output: Output) -> anyhow::Result<()> {
+    let (_, client) = running_bridge(
+        project_path,
+        ". Job results are retained only while that bridge is running.",
+    )?;
+    let result = client.job_result(job_id)?;
     if output.json {
         output.result(&result, "")?;
     } else {

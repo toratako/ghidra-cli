@@ -1,4 +1,5 @@
 use super::*;
+use clap::CommandFactory;
 
 mod inspection;
 mod management;
@@ -40,62 +41,55 @@ fn positional_targets_preserve_program_and_project_selection() {
         vec!["graph", "callees"],
     ] {
         for target in ["entry", "0x1000"] {
-            let cli = Cli::try_parse_from(
-                ["ghidra-cli"]
-                    .into_iter()
-                    .chain(command.iter().copied())
-                    .chain(["--program", "sample", target, "--project", "project"]),
-            )
-            .unwrap();
-            let (actual, program, project) = match cli.command {
-                Commands::Function(FunctionCommands::Delete(args)) => {
-                    (args.target, args.program, args.project)
-                }
-                Commands::Listing(ListingCommands::DefineCode(args)) => {
-                    (args.target, args.program, args.project)
-                }
-                Commands::Function(FunctionCommands::SetSignature(args)) => {
-                    (args.target, args.options.program, args.options.project)
-                }
-                Commands::Function(FunctionCommands::SetReturnType(args)) => {
-                    (args.target, args.program, args.project)
-                }
-                Commands::Function(FunctionCommands::SetCallingConvention(args)) => {
-                    (args.target, args.program, args.project)
-                }
-                Commands::Function(FunctionCommands::SetNoReturn(args)) => {
-                    (args.target, args.program, args.project)
-                }
-                Commands::Function(FunctionCommands::Var(FunctionVarCommands::Set(args))) => (
-                    args.selection.target,
-                    args.options.program,
-                    args.options.project,
-                ),
-                Commands::Function(FunctionCommands::Get(args)) => {
-                    (args.target, args.options.program, args.options.project)
-                }
-                Commands::Function(FunctionCommands::Disasm(args)) => {
-                    (args.target, args.options.program, args.options.project)
-                }
-                Commands::Decompile(args) => {
-                    (args.target, args.options.program, args.options.project)
-                }
-                Commands::Disasm(args) => (args.target, args.options.program, args.options.project),
-                Commands::XRef(XRefCommands::To(args)) => {
-                    (args.target, args.options.program, args.options.project)
-                }
-                Commands::XRef(XRefCommands::From(args)) => {
-                    (args.target, args.options.program, args.options.project)
-                }
-                Commands::Graph(GraphCommands::Callers(args) | GraphCommands::Callees(args)) => {
-                    (args.target, args.options.program, args.options.project)
-                }
-                _ => panic!("unexpected command"),
-            };
-            assert_eq!(actual, target);
-            assert_eq!(program.as_deref(), Some("sample"));
-            assert_eq!(project.as_deref(), Some("project"));
+            let argv: Vec<_> = ["ghidra-cli"]
+                .into_iter()
+                .chain(command.iter().copied())
+                .chain(["--program", "sample", target, "--project", "project"])
+                .collect();
+            let matches = Cli::command().try_get_matches_from(&argv).unwrap();
+            let mut leaf = &matches;
+            while let Some((_, nested)) = leaf.subcommand() {
+                leaf = nested;
+            }
+            assert_eq!(leaf.get_one::<String>("target").unwrap(), target);
+            let cli = Cli::try_parse_from(&argv).unwrap();
+            assert_eq!(cli.program.as_deref(), Some("sample"));
+            assert_eq!(cli.project.as_deref(), Some("project"));
         }
+    }
+}
+
+#[test]
+fn the_nearest_target_option_wins_and_a_program_operand_wins_over_both() {
+    let targets = |argv: &[&str]| {
+        let cli = Cli::try_parse_from(argv).unwrap();
+        let program = cli.target_program().map(str::to_owned);
+        (cli.project, program)
+    };
+    let outer = ["ghidra-cli", "--project", "A", "--program", "P"];
+    let inner = ["--project", "B", "--program", "Q"];
+    for (command, operand) in [
+        (["function", "list"].as_slice(), None),
+        (&["function", "tag", "list"], None),
+        (&["program", "context", "list"], None),
+        (&["program", "close"], None),
+        (&["program", "info", "N"], Some("N")),
+        (&["program", "save", "N"], Some("N")),
+        (&["program", "delete", "N"], Some("N")),
+        (&["program", "rebase", "N", "--base", "0x1000"], Some("N")),
+        (&["program", "list-registers", "N"], Some("N")),
+    ] {
+        let program = |option: &str| Some(operand.unwrap_or(option).to_owned());
+        assert_eq!(
+            targets(&[&outer, command].concat()),
+            (Some("A".into()), program("P")),
+            "{command:?}"
+        );
+        assert_eq!(
+            targets(&[&outer, command, &inner].concat()),
+            (Some("B".into()), program("Q")),
+            "{command:?}"
+        );
     }
 }
 

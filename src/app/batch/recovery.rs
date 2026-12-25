@@ -1,6 +1,6 @@
 use super::PreparedBatch;
+use crate::app::project;
 use crate::app::recovery::{render_command, working_directory};
-use crate::app::{options, project};
 use crate::cli::Cli;
 use crate::ipc::protocol::BridgeCommandError;
 use serde::Serialize;
@@ -181,12 +181,9 @@ fn same_project(
         .all(|line| {
             let cli = &line.cli;
             let dir = cli.projects_dir.as_ref().or(projects_dir.as_ref()).cloned();
-            let target = options::command_target(&cli.command)
-                .project
-                .or_else(|| cli.project.clone());
-            let path = match target {
-                Some(target) => project::load_config(&dir)
-                    .and_then(|config| project::resolve_project_path(&Some(target), &config)),
+            let path = match cli.project {
+                Some(_) => project::load_config(&dir)
+                    .and_then(|config| project::resolve_project_path(&cli.project, &config)),
                 None => Ok(root.to_owned()),
             };
             path.is_ok_and(|path| path == root)

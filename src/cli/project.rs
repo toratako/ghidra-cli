@@ -67,6 +67,23 @@ pub enum ProgramCommands {
     Save(ProgramTargetArgs),
 }
 
+impl ProgramCommands {
+    /// The positional program NAME, which takes precedence over --program.
+    pub(crate) fn name_operand(&self) -> Option<&str> {
+        match self {
+            Self::Open(args) | Self::Delete(args) => Some(&args.name),
+            Self::Export(args) => Some(&args.name),
+            Self::Close(args) | Self::Save(args) => args.name.as_deref(),
+            Self::Info(args) | Self::Stats(args) => args.name.as_deref(),
+            Self::ListRelocations(args)
+            | Self::ListCallingConventions(args)
+            | Self::ListRegisters(args) => args.name.as_deref(),
+            Self::Rebase(args) => args.name.as_deref(),
+            Self::List(_) | Self::Context(_) | Self::Import(_) => None,
+        }
+    }
+}
+
 #[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
 pub enum ProgramContextCommands {
     /// List processor context registers and their bit widths

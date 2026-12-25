@@ -16,9 +16,8 @@ use crate::ipc::client::BridgeClient;
 use crate::query::{Query, QueryPlan};
 use installation::handle_doctor;
 use local::{handle_config_command, handle_project_command};
-pub(super) use management::handle_management_command;
-use management::handle_program_save;
-use options::{extract_query_options, requires_bridge};
+use management::{handle_bridge_command, handle_job_command, handle_program_save};
+use options::extract_query_options;
 use output::describe_query_error;
 pub(crate) use output::Output;
 use project::load_config;
@@ -29,7 +28,6 @@ use workflow::BridgeExecution;
 pub(super) fn run_command(cli: Cli) -> anyhow::Result<()> {
     let output = Output::new(&cli);
     match &cli.command {
-        // Non-bridge commands
         Commands::Doctor { runtime } => handle_doctor(&cli.projects_dir, *runtime, output),
         Commands::Config(cmd) => handle_config_command(cmd.clone(), output),
         Commands::Project(args) => handle_project_command(
@@ -38,12 +36,24 @@ pub(super) fn run_command(cli: Cli) -> anyhow::Result<()> {
             &cli.projects_dir,
             output,
         ),
+        Commands::Bridge(command) => handle_bridge_command(&cli, command),
+        Commands::Job(command) => handle_job_command(&cli, command),
         // Saving a stopped project is a no-op; do not auto-start it.
         Commands::Program(cli::ProgramCommands::Save(_)) => handle_program_save(cli),
-        // Commands requiring bridge
-        _ if requires_bridge(&cli.command) => run_with_bridge(cli),
-        _ => anyhow::bail!("Command not yet implemented"),
+        _ => run_with_bridge(cli),
     }
+}
+
+/// Commands that manage local files or the bridge itself, outside any program request.
+fn is_local(command: &Commands) -> bool {
+    matches!(
+        command,
+        Commands::Doctor { .. }
+            | Commands::Config(_)
+            | Commands::Project(_)
+            | Commands::Bridge(_)
+            | Commands::Job(_)
+    )
 }
 
 /// Run a command that requires the bridge.
@@ -56,7 +66,7 @@ fn run_with_bridge(cli: Cli) -> anyhow::Result<()> {
                 args.from_line.map(|line| line.get()),
                 |sub_cli| {
                     anyhow::ensure!(
-                        requires_bridge(&sub_cli.command),
+                        !is_local(&sub_cli.command),
                         "This command cannot run inside a batch"
                     );
                     validate_target_scope(sub_cli)?;

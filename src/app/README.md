@@ -17,7 +17,7 @@ or importing; the decompiler and shutdown budgets are checked only where used.
 |------|----------------|
 | `mod.rs` | Command routing, batch preflight, early filter validation, and bridge capability checks |
 | `workflow.rs` | Invocation-owned project selections, nested batch execution, and single-command bridge/startup workflows |
-| `options.rs`, `options/target.rs`, `options/query.rs` | Classify bridge requirements; extract project/program targets and query options from command variants |
+| `options.rs` | Extract query options and fetch support from command variants |
 | `execute.rs` | Route each command family to its bridge requests, using planned list fetch arguments |
 | `execute/validation.rs` | Command-local argument, address, and target-selector checks shared by standalone and batch preflight |
 | `execute/annotations.rs`, `execute/listing.rs`, `execute/program.rs`, `execute/references.rs`, `execute/search.rs`, `execute/types.rs`, `execute/memory.rs` | Dispatch for one command family, including comment/note input and range arguments |

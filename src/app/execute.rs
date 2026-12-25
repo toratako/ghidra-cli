@@ -125,6 +125,11 @@ pub(super) fn execute_via_bridge(
                 }
             }
         }
-        _ => anyhow::bail!("Command not supported"),
+        Commands::Batch(_)
+        | Commands::Doctor { .. }
+        | Commands::Config(_)
+        | Commands::Project(_)
+        | Commands::Bridge(_)
+        | Commands::Job(_) => unreachable!("handled before connecting to a program bridge"),
     }
 }

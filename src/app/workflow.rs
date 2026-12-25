@@ -2,7 +2,6 @@
 
 use super::batch;
 use super::execute::execute_via_bridge;
-use super::options::command_target;
 use super::project::{load_config, resolve_project_path};
 use super::result::{CommandResult, ResultShape};
 use super::{connect_program_bridge, import, management, output, recovery, Output};
@@ -37,11 +36,7 @@ impl BridgeExecution {
         // so paging is never applied twice. Preflight has already checked batch input.
         let plan = super::plan_query(query, &cli.command, config.default_limit)?;
 
-        // Command-level project, global --project, then the configured default.
-        let project_from_cmd = command_target(&cli.command)
-            .project
-            .or_else(|| cli.project.clone());
-        let project_path = resolve_project_path(&project_from_cmd, &config)?;
+        let project_path = resolve_project_path(&cli.project, &config)?;
         let project_key = bridge::project_hash(&project_path)?;
 
         let selection = ProgramSelection::default();
@@ -109,9 +104,7 @@ impl BridgeExecution {
     ) -> anyhow::Result<serde_json::Value> {
         // Apply intent only when the first selected line executes: an empty
         // nested batch must not change the target of later edits.
-        let mut program_intent = command_target(&cli.command)
-            .program
-            .or_else(|| cli.program.clone());
+        let mut program_intent = cli.program.clone();
         let on_error = args.on_error.unwrap_or(cli::BatchErrorPolicy::Continue);
         batch::execute_batch(prepared, on_error, |line| {
             if let Some(program) = program_intent.take() {
@@ -171,9 +164,8 @@ fn execute_single(
     } else if project_operation {
         inherited_program
     } else {
-        command_target(&cli.command)
-            .program
-            .or_else(|| cli.program.clone())
+        cli.target_program()
+            .map(str::to_owned)
             .or(inherited_program)
     };
 

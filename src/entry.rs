@@ -1,7 +1,7 @@
 //! Process entry: parsing, logging, dispatch, and error/exit reporting.
 
-use crate::app::{self, handle_management_command, run_command};
-use crate::cli::{Cli, Commands};
+use crate::app::{self, run_command};
+use crate::cli::Cli;
 use crate::{error, format, ipc};
 use clap::Parser;
 use serde_json::Value;
@@ -63,12 +63,7 @@ pub fn run() {
     let verbose = cli.verbose;
     let output = app::Output::new(&cli);
 
-    let result = match &cli.command {
-        Commands::Bridge(_) | Commands::Job(_) => handle_management_command(cli),
-        _ => run_command(cli),
-    };
-
-    if let Err(e) = result {
+    if let Err(e) = run_command(cli) {
         let (code, diagnostic) = format_error(&e, output, verbose);
         use std::io::Write;
         let _ = writeln!(std::io::stderr().lock(), "{diagnostic}");
