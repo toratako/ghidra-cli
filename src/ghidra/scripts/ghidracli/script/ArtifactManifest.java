@@ -8,6 +8,7 @@ import static ghidracli.protocol.JsonProtocol.getArgString;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import ghidra.framework.Application;
 import ghidra.util.exception.CancelledException;
 import ghidracli.protocol.JsonProtocol;
 import ghidracli.session.ProgramSession;
@@ -23,137 +24,109 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+/** The output files a script run must leave behind, and the manifest describing each one. */
 final class ArtifactManifest {
-  private final ProgramSession session;
+  /** {@code minRows} above zero implies a row-countable path. */
+  private record Expected(String path, String schema, long minRows) {}
 
-  ArtifactManifest(ProgramSession session) {
+  private final ProgramSession session;
+  private final List<Expected> expected;
+  private final boolean allowEmpty;
+
+  private ArtifactManifest(ProgramSession session, List<Expected> expected, boolean allowEmpty) {
     this.session = session;
+    this.expected = expected;
+    this.allowEmpty = allowEmpty;
   }
 
-  private static volatile String cachedGhidraVersion;
-
   /** Reject invalid artifact constraints before a script can make changes. */
-  static void validateExpectations(JsonObject args) {
-    getArgBool(args, "allow_empty", false);
-    if (args == null || !args.has("expect")) return;
-    if (!args.get("expect").isJsonArray())
-      throw new IllegalArgumentException("expect must be an array");
-    JsonArray expect = args.getAsJsonArray("expect");
-    for (int index = 0; index < expect.size(); index++) {
-      JsonElement el = expect.get(index);
-      if (!el.isJsonObject())
-        throw new IllegalArgumentException("expect[" + index + "] must be an object");
-      JsonObject spec = el.getAsJsonObject();
-      JsonElement path = spec.get("path");
-      if (path == null
-          || !path.isJsonPrimitive()
-          || !path.getAsJsonPrimitive().isString()
-          || path.getAsString().isEmpty())
-        throw new IllegalArgumentException("expect[" + index + "].path must be a nonempty string");
-      try {
-        Path.of(path.getAsString());
-      } catch (InvalidPathException error) {
-        throw new IllegalArgumentException(
-            "expect[" + index + "].path is invalid: " + error.getReason());
-      }
-      JsonElement schema = spec.get("schema");
-      if (schema != null
-          && !schema.isJsonNull()
-          && (!schema.isJsonPrimitive() || !schema.getAsJsonPrimitive().isString()))
-        throw new IllegalArgumentException("expect[" + index + "].schema must be a string");
-      JsonProtocol.getNonnegativeLongArg(spec, "min_rows");
-      if (spec.has("min_rows")
-          && !spec.get("min_rows").isJsonNull()
-          && !isRowCountable(path.getAsString())) {
-        throw new IllegalArgumentException(
-            "expect[" + index + "].min_rows requires a row-countable (.jsonl/.ndjson) artifact");
-      }
+  static ArtifactManifest parse(ProgramSession session, JsonObject args) {
+    boolean allowEmpty = getArgBool(args, "allow_empty", false);
+    List<Expected> expected = new ArrayList<>();
+    if (args.has("expect")) {
+      if (!args.get("expect").isJsonArray())
+        throw new IllegalArgumentException("expect must be an array");
+      for (JsonElement el : args.getAsJsonArray("expect"))
+        expected.add(parse(el, "expect[" + expected.size() + "]"));
     }
+    return new ArtifactManifest(session, expected, allowEmpty);
+  }
+
+  private static Expected parse(JsonElement el, String name) {
+    if (!el.isJsonObject()) throw new IllegalArgumentException(name + " must be an object");
+    JsonObject spec = el.getAsJsonObject();
+    JsonElement path = spec.get("path");
+    if (path == null
+        || !path.isJsonPrimitive()
+        || !path.getAsJsonPrimitive().isString()
+        || path.getAsString().isEmpty())
+      throw new IllegalArgumentException(name + ".path must be a nonempty string");
+    try {
+      Path.of(path.getAsString());
+    } catch (InvalidPathException error) {
+      throw new IllegalArgumentException(name + ".path is invalid: " + error.getReason());
+    }
+    JsonElement schema = spec.get("schema");
+    if (schema != null
+        && !schema.isJsonNull()
+        && (!schema.isJsonPrimitive() || !schema.getAsJsonPrimitive().isString()))
+      throw new IllegalArgumentException(name + ".schema must be a string");
+    long minRows = JsonProtocol.getNonnegativeLongArg(spec, "min_rows");
+    if (spec.has("min_rows")
+        && !spec.get("min_rows").isJsonNull()
+        && !isRowCountable(path.getAsString())) {
+      throw new IllegalArgumentException(
+          name + ".min_rows requires a row-countable (.jsonl/.ndjson) artifact");
+    }
+    return new Expected(path.getAsString(), getArgString(spec, "schema"), minRows);
   }
 
   /**
-   * Validate the caller's declared output artifacts (the "expect" array) and attach a manifest for
-   * each. A missing artifact, an empty one (unless allow_empty), or one below its min_rows fails
-   * the whole job.
+   * Attach a manifest for each expected artifact to a successful result. A missing artifact, an
+   * empty one (unless allow_empty), or one below its min_rows fails the whole job.
    */
-  JsonObject validateArtifacts(JsonObject result, JsonObject args, String stdout)
-      throws CancelledException {
-    if (args == null || !args.has("expect") || !args.get("expect").isJsonArray()) {
-      return result;
-    }
-    JsonArray expect = args.getAsJsonArray("expect");
-    if (expect.size() == 0) return result;
-
-    boolean allowEmpty = getArgBool(args, "allow_empty", false);
+  JsonObject validate(JsonObject result) throws CancelledException {
+    if (expected.isEmpty()) return result;
     JsonArray artifacts = new JsonArray();
     List<String> failures = new ArrayList<>();
-
-    for (JsonElement el : expect) {
+    for (Expected artifact : expected) {
       session.monitor().checkCancelled();
-      JsonObject spec = el.getAsJsonObject();
-      String path = getArgString(spec, "path");
-      String schema = getArgString(spec, "schema");
-      JsonObject manifest = buildArtifactManifest(path, schema);
-      artifacts.add(manifest);
-
-      if (!manifest.get("exists").getAsBoolean()) {
-        failures.add("missing: " + manifest.get("path").getAsString());
-        continue;
-      }
-      if (manifest.has("manifest_error")) {
-        failures.add(
-            "cannot read artifact: "
-                + manifest.get("path").getAsString()
-                + ": "
-                + manifest.get("manifest_error").getAsString());
-        continue;
-      }
-      if (manifest.get("bytes").getAsLong() == 0 && !allowEmpty) {
-        failures.add("empty: " + manifest.get("path").getAsString());
-      }
-      if (spec.has("min_rows") && !spec.get("min_rows").isJsonNull()) {
-        long minRows = JsonProtocol.getNonnegativeLongArg(spec, "min_rows");
-        if (manifest.get("rows").getAsLong() < minRows) {
-          failures.add(
-              manifest.get("path").getAsString()
-                  + " has "
-                  + manifest.get("rows").getAsLong()
-                  + " rows, expected >= "
-                  + minRows);
-        }
-      }
+      artifacts.add(manifest(artifact, failures));
     }
-
     result.add("artifacts", artifacts);
-    if (failures.isEmpty()) {
-      return result;
-    }
+    if (failures.isEmpty()) return result;
     JsonObject err = errorResult("Artifact validation failed: " + String.join("; ", failures));
     err.add("artifacts", artifacts);
-    err.addProperty("stdout", stdout);
+    err.add("stdout", result.get("stdout"));
     return err;
   }
 
-  /** Manifest for one output file: existence, size, row count, checksum, provenance. */
-  private JsonObject buildArtifactManifest(String rawPath, String schema)
-      throws CancelledException {
+  /** Existence, size, row count, checksum, and provenance of one output file. */
+  private JsonObject manifest(Expected expected, List<String> failures) throws CancelledException {
     JsonObject m = new JsonObject();
-    File f = new File(rawPath).getAbsoluteFile();
-    m.addProperty("path", f.getAbsolutePath());
-    if (schema != null) m.addProperty("schema", schema);
-    if (!f.exists() || !f.isFile()) {
-      m.addProperty("exists", false);
+    File f = new File(expected.path()).getAbsoluteFile();
+    m.addProperty("path", f.getPath());
+    if (expected.schema() != null) m.addProperty("schema", expected.schema());
+    m.addProperty("exists", f.isFile());
+    if (!f.isFile()) {
+      failures.add("missing: " + f);
       return m;
     }
-    m.addProperty("exists", true);
-    m.addProperty("bytes", f.length());
+    long bytes = f.length();
+    m.addProperty("bytes", bytes);
     try {
-      if (isRowCountable(rawPath)) {
-        m.addProperty("rows", countLines(f));
+      long rows = 0;
+      if (isRowCountable(expected.path())) {
+        rows = countLines(f);
+        m.addProperty("rows", rows);
       }
       m.addProperty("sha256", sha256File(f));
+      if (bytes == 0 && !allowEmpty) failures.add("empty: " + f);
+      if (rows < expected.minRows())
+        failures.add(f + " has " + rows + " rows, expected >= " + expected.minRows());
     } catch (IOException e) {
       m.addProperty("manifest_error", errorMessage(e));
+      failures.add("cannot read artifact: " + f + ": " + errorMessage(e));
     }
     if (session.program() != null) {
       m.addProperty("program", session.programName());
@@ -161,8 +134,8 @@ final class ArtifactManifest {
       if (binSha != null && !binSha.isEmpty()) m.addProperty("binary_sha256", binSha);
       m.addProperty("executable_format", session.program().getExecutableFormat());
     }
-    String gv = ghidraVersion();
-    if (!gv.isEmpty()) m.addProperty("ghidra_version", gv);
+    String version = Application.getApplicationVersion();
+    if (version != null && !version.isEmpty()) m.addProperty("ghidra_version", version);
     return m;
   }
 
@@ -222,19 +195,5 @@ final class ArtifactManifest {
     } catch (java.security.NoSuchAlgorithmException e) {
       throw new IOException("SHA-256 unavailable", e);
     }
-  }
-
-  private String ghidraVersion() {
-    if (cachedGhidraVersion != null) return cachedGhidraVersion;
-    try {
-      Object v =
-          Class.forName("ghidra.framework.Application")
-              .getMethod("getApplicationVersion")
-              .invoke(null);
-      cachedGhidraVersion = v == null ? "" : v.toString();
-    } catch (Throwable t) {
-      cachedGhidraVersion = "";
-    }
-    return cachedGhidraVersion;
   }
 }

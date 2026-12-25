@@ -45,11 +45,9 @@ import org.osgi.framework.wiring.FrameworkWiring;
 
 public final class ScriptCommands {
   private final ProgramSession session;
-  private final ArtifactManifest artifacts;
 
   public ScriptCommands(ProgramSession session) {
     this.session = session;
-    this.artifacts = new ArtifactManifest(session);
   }
 
   public JsonObject handleScriptRun(JsonObject args) {
@@ -88,7 +86,7 @@ public final class ScriptCommands {
         && (inlineSource == null || inlineSource.isEmpty())) {
       return errorResult("Script path or inline source required");
     }
-    ArtifactManifest.validateExpectations(args);
+    ArtifactManifest artifacts = ArtifactManifest.parse(session, args);
     String[] scriptArgs = getArgStringArray(args, "args");
 
     File scriptFile;
@@ -309,7 +307,7 @@ public final class ScriptCommands {
       // Artifact contract: validate declared outputs and fail closed on a
       // missing/empty/under-count artifact, so callers can trust the job
       // succeeded only when its expected records actually exist.
-      return artifacts.validateArtifacts(result, args, buffer.toString());
+      return artifacts.validate(result);
     } catch (GhidraScriptLoadException e) {
       return failureResult("Script failed to compile", e);
     } catch (CancelledException e) {
@@ -338,7 +336,6 @@ public final class ScriptCommands {
     }
   }
 
-  /** Owns only the source and bundle created for this inline invocation. */
   /**
    * Delete a bundle's compiled classes and report whether they are gone. Native clean() catches its
    * own I/O failures, so its return value cannot establish that.
@@ -353,6 +350,7 @@ public final class ScriptCommands {
     return Files.notExists(compiledDirectory, LinkOption.NOFOLLOW_LINKS);
   }
 
+  /** Owns only the source and bundle created for this inline invocation. */
   private static final class InlineScript {
     Path directory;
     Path source;
@@ -538,26 +536,18 @@ public final class ScriptCommands {
     try {
       JsonArray scripts = new JsonArray();
 
-      // List scripts from Ghidra's script directories
-      Class<?> utilClass = Class.forName("ghidra.app.script.GhidraScriptUtil");
-      java.lang.reflect.Method getDirs = utilClass.getMethod("getScriptSourceDirectories");
-      Object dirs = getDirs.invoke(null);
-
-      if (dirs instanceof Iterable) {
-        for (Object dirObj : (Iterable<?>) dirs) {
-          File dir = new File(dirObj.toString());
-          if (dir.exists() && dir.isDirectory()) {
-            File[] files = dir.listFiles();
-            if (files == null) throw new IOException("Cannot read script directory: " + dir);
-            for (File f : files) {
-              if (f.isFile() && (f.getName().endsWith(".py") || f.getName().endsWith(".java"))) {
-                JsonObject scriptObj = new JsonObject();
-                scriptObj.addProperty("name", f.getName());
-                scriptObj.addProperty("path", f.getAbsolutePath());
-                scriptObj.addProperty("type", f.getName().endsWith(".py") ? "python" : "java");
-                scripts.add(scriptObj);
-              }
-            }
+      for (var directory : GhidraScriptUtil.getScriptSourceDirectories()) {
+        File dir = new File(directory.toString());
+        if (!dir.isDirectory()) continue;
+        File[] files = dir.listFiles();
+        if (files == null) throw new IOException("Cannot read script directory: " + dir);
+        for (File f : files) {
+          if (f.isFile() && (f.getName().endsWith(".py") || f.getName().endsWith(".java"))) {
+            JsonObject scriptObj = new JsonObject();
+            scriptObj.addProperty("name", f.getName());
+            scriptObj.addProperty("path", f.getAbsolutePath());
+            scriptObj.addProperty("type", f.getName().endsWith(".py") ? "python" : "java");
+            scripts.add(scriptObj);
           }
         }
       }
