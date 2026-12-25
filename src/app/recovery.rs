@@ -1,3 +1,4 @@
+use super::batch::BatchFailure;
 use crate::ipc::protocol::{BridgeCommandError, BridgeJob};
 use serde_json::json;
 use std::path::Path;
@@ -9,12 +10,10 @@ pub(super) fn job_result(
     projects_dir: Option<&Path>,
 ) -> anyhow::Error {
     // The batch report owns its per-line recovery and nesting information.
-    if error
-        .downcast_ref::<BridgeCommandError>()
-        .is_some_and(|report| {
-            report.detail["results"].is_array()
-                || report.detail["recovery"]["action"] == "retrieve_result"
-        })
+    if error.downcast_ref::<BatchFailure>().is_some()
+        || error
+            .downcast_ref::<BridgeCommandError>()
+            .is_some_and(|report| report.detail["recovery"]["action"] == "retrieve_result")
     {
         return error;
     }

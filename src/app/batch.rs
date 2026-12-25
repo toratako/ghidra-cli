@@ -1,18 +1,22 @@
 mod recovery;
+mod report;
 
 pub(super) use recovery::{add_recovery, in_project};
+pub(super) use report::BatchFailure;
 
 use crate::cli::{BatchErrorPolicy, Cli, Commands};
 use crate::error::Facts;
-use crate::ipc::protocol::BridgeCommandError;
 use clap::Parser;
-use serde_json::{json, Value};
+use report::{BatchReport, Body, Cause, FailedRow, Origin, Row, RowOutcome, ValidationError};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// Parsed commands and nested files are retained until execution finishes.
 pub(super) struct PreparedBatch {
     file: PathBuf,
     from_line: usize,
+    /// Inherited from the parent batch unless the line overrides it.
+    on_error: BatchErrorPolicy,
     lines: Vec<PreparedLine>,
     commands_parsed: usize,
 }
@@ -20,8 +24,27 @@ pub(super) struct PreparedBatch {
 pub(super) struct PreparedLine {
     number: usize,
     text: String,
-    pub cli: Cli,
-    pub nested: Option<PreparedBatch>,
+    pub command: PreparedCommand,
+}
+
+pub(super) enum PreparedCommand {
+    Single(Cli),
+    Batch { cli: Cli, body: PreparedBatch },
+}
+
+impl PreparedCommand {
+    pub(super) fn cli(&self) -> &Cli {
+        match self {
+            Self::Single(cli) | Self::Batch { cli, .. } => cli,
+        }
+    }
+
+    pub(super) fn body(&self) -> Option<&PreparedBatch> {
+        match self {
+            Self::Single(_) => None,
+            Self::Batch { body, .. } => Some(body),
+        }
+    }
 }
 
 struct SourceLine<'a> {
@@ -34,12 +57,14 @@ struct SourceLine<'a> {
 pub(super) fn prepare(
     file: &Path,
     from_line: Option<usize>,
+    on_error: Option<BatchErrorPolicy>,
     validate: impl Fn(&Cli) -> anyhow::Result<()>,
 ) -> anyhow::Result<PreparedBatch> {
     let mut errors = Vec::new();
     let batch = read_batch(
         file,
         from_line,
+        on_error.unwrap_or(BatchErrorPolicy::Continue),
         None,
         &mut Vec::new(),
         &mut errors,
@@ -56,18 +81,22 @@ pub(super) fn validate_prepared(
 ) -> anyhow::Result<()> {
     fn visit(
         batch: &PreparedBatch,
-        errors: &mut Vec<Value>,
+        errors: &mut Vec<ValidationError>,
         validate: &impl Fn(&Cli) -> anyhow::Result<()>,
     ) {
         for line in &batch.lines {
-            if let Err(error) = validate(&line.cli) {
-                errors.push(json!({
-                    "file": batch.file, "line": line.number,
-                    "command": line.text.trim(), "error": error.to_string(),
-                }));
+            if let Err(error) = validate(line.command.cli()) {
+                errors.push(ValidationError {
+                    file: batch.file.clone(),
+                    origin: Origin::Command {
+                        line: line.number,
+                        command: line.text.trim().to_owned(),
+                    },
+                    error: error.to_string(),
+                });
             }
-            if let Some(nested) = &line.nested {
-                visit(nested, errors, validate);
+            if let Some(body) = line.command.body() {
+                visit(body, errors, validate);
             }
         }
     }
@@ -81,59 +110,39 @@ fn report_validation_errors(
     file: &Path,
     from_line: Option<usize>,
     batch: Option<&PreparedBatch>,
-    errors: Vec<Value>,
+    errors: Vec<ValidationError>,
 ) -> anyhow::Result<()> {
-    if !errors.is_empty() {
-        let count = batch.map_or(0, |batch| batch.commands_parsed);
-        let diagnostics = errors
-            .iter()
-            .map(|error| {
-                let file = error["file"].as_str().unwrap_or_default();
-                let location = error["line"]
-                    .as_u64()
-                    .map_or_else(|| file.to_owned(), |line| format!("{file}:{line}"));
-                format!(
-                    "{location}: {}",
-                    error["error"].as_str().unwrap_or_default()
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        return Err(BridgeCommandError {
-            message: format!(
-                "Batch validation failed: {} error(s); no commands executed.\n{diagnostics}\n\
-                 Fix the validation errors, then rerun the same batch range.",
-                errors.len()
-            ),
-            detail: json!({
-                "file": file,
-                "from_line": from_line.unwrap_or(1),
-                "validation_failed": true,
-                "commands_parsed": count,
-                "commands_executed": 0,
-                "failed": errors.len(),
-                "not_executed": count,
-                "results": [],
-                "validation_errors": errors,
-                "recovery": {
-                    "action": "fix_input",
-                    "file": file,
-                    "from_line": from_line.unwrap_or(1),
-                    "message": "Fix the validation errors, then rerun the same batch range; no commands were executed.",
-                },
-            }),
-        }
-        .into());
+    if errors.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    let diagnostics = errors
+        .iter()
+        .map(|error| format!("{}: {}", error.location(), error.error))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Err(BatchFailure {
+        message: format!(
+            "Batch validation failed: {} error(s); no commands executed.\n{diagnostics}\n\
+             Fix the validation errors, then rerun the same batch range.",
+            errors.len()
+        ),
+        report: BatchReport {
+            file: file.to_owned(),
+            from_line: from_line.unwrap_or(1),
+            commands_parsed: batch.map_or(0, |batch| batch.commands_parsed),
+            body: Body::Rejected(errors),
+        },
+    }
+    .into())
 }
 
 fn read_batch(
     file: &Path,
     from_line: Option<usize>,
+    on_error: BatchErrorPolicy,
     source: Option<&SourceLine<'_>>,
     active: &mut Vec<PathBuf>,
-    errors: &mut Vec<Value>,
+    errors: &mut Vec<ValidationError>,
     validate: &impl Fn(&Cli) -> anyhow::Result<()>,
 ) -> Option<PreparedBatch> {
     let loaded = (|| -> anyhow::Result<_> {
@@ -155,12 +164,14 @@ fn read_batch(
     let (canonical, content) = match loaded {
         Ok(loaded) => loaded,
         Err(error) => {
-            errors.push(json!({
-                "file": source.map_or(file, |source| source.file),
-                "line": source.map(|source| source.number),
-                "command": source.map(|source| source.text),
-                "error": error.to_string(),
-            }));
+            errors.push(ValidationError {
+                file: source.map_or(file, |source| source.file).to_owned(),
+                origin: Origin::Unreadable {
+                    line: source.map(|source| source.number),
+                    command: source.map(|source| source.text.to_owned()),
+                },
+                error: error.to_string(),
+            });
             return None;
         }
     };
@@ -168,16 +179,25 @@ fn read_batch(
     if let Some(start) = from_line {
         let count = content.lines().count();
         if start == 0 || start > count {
-            errors.push(json!({
-                "file": file, "line": start,
-                "error": format!("Starting line {start} is outside this file ({count} source lines)"),
-            }));
+            errors.push(ValidationError {
+                file: file.to_owned(),
+                origin: Origin::Start { line: start },
+                error: format!("Starting line {start} is outside this file ({count} source lines)"),
+            });
         }
     }
     let mut lines = Vec::new();
     let mut commands_parsed = 0;
     for (number, text) in command_lines(&content).filter(|(n, _)| *n >= from_line.unwrap_or(1)) {
         commands_parsed += 1;
+        let rejected = |error: anyhow::Error| ValidationError {
+            file: file.to_owned(),
+            origin: Origin::Command {
+                line: number,
+                command: text.trim().to_owned(),
+            },
+            error: error.to_string(),
+        };
         let parsed = split_arguments(text).and_then(|arguments| {
             Cli::try_parse_from(std::iter::once("ghidra-cli".to_owned()).chain(arguments))
                 .map_err(anyhow::Error::from)
@@ -186,42 +206,38 @@ fn read_batch(
             Ok(cli) => {
                 let source = SourceLine { file, number, text };
                 if let Err(error) = validate(&cli) {
-                    errors.push(json!({
-                        "file": file, "line": number, "command": text.trim(),
-                        "error": error.to_string(),
-                    }));
+                    errors.push(rejected(error));
                 }
-                let nested = if let Commands::Batch(args) = &cli.command {
-                    read_batch(
+                let command = if let Commands::Batch(args) = &cli.command {
+                    let body = read_batch(
                         Path::new(&args.script_file),
                         args.from_line.map(|line| line.get()),
+                        args.on_error.unwrap_or(on_error),
                         Some(&source),
                         active,
                         errors,
                         validate,
-                    )
+                    );
+                    // An unreadable child has already rejected the whole batch.
+                    let Some(body) = body else { continue };
+                    PreparedCommand::Batch { cli, body }
                 } else {
-                    None
+                    PreparedCommand::Single(cli)
                 };
                 lines.push(PreparedLine {
                     number,
                     text: text.to_owned(),
-                    cli,
-                    nested,
+                    command,
                 });
             }
-            Err(error) => {
-                errors.push(json!({
-                    "file": file, "line": number, "command": text.trim(),
-                    "error": error.to_string(),
-                }));
-            }
+            Err(error) => errors.push(rejected(error)),
         }
     }
     active.pop();
     Some(PreparedBatch {
         file: file.to_owned(),
         from_line: from_line.unwrap_or(1),
+        on_error,
         lines,
         commands_parsed,
     })
@@ -287,75 +303,76 @@ pub(super) fn split_arguments(line: &str) -> anyhow::Result<Vec<String>> {
 /// Retain attempted results; transaction/save failures and unknown outcomes stop.
 pub(super) fn execute_batch(
     batch: &PreparedBatch,
-    on_error: BatchErrorPolicy,
     mut execute: impl FnMut(&PreparedLine) -> anyhow::Result<Value>,
 ) -> anyhow::Result<Value> {
-    let lines = &batch.lines;
-    let mut results = Vec::new();
-    let mut failed = 0;
-    let mut save_failed = false;
-    let mut transaction_failed = false;
-    let mut outcome_unknown = false;
+    let mut rows = Vec::new();
     let mut last_error = None;
-    for line in lines {
-        let mut row = json!({"line": line.number, "command": line.text.trim()});
-        match execute(line) {
-            Ok(value) => row["result"] = value,
+    for line in &batch.lines {
+        let (outcome, stop) = match execute(line) {
+            Ok(value) => (RowOutcome::Done(value), false),
             Err(error) => {
-                failed += 1;
-                row["error"] = json!(error.to_string());
-                if let Some(target) = error.downcast_ref::<recovery::CommandTarget>() {
-                    row["project"] = json!(target.project);
-                }
-                let detail = crate::error::request_detail(&error);
-                let facts = Facts::read(&error, detail.as_ref().unwrap_or(&Value::Null));
-                save_failed |= facts.save_failed;
-                transaction_failed |= facts.transaction_failed;
-                outcome_unknown |= facts.outcome_unknown;
-                let stop = facts.stops_batch() || on_error == BatchErrorPolicy::Stop;
-                if let Some(detail) = detail {
-                    row["detail"] = detail;
-                }
-                row["exit_code"] = json!(facts.exit_code());
+                let failed = failed_row(&error);
+                let stop = failed.facts.stops_batch() || batch.on_error == BatchErrorPolicy::Stop;
                 last_error = Some(error);
-                if stop {
-                    results.push(row);
-                    break;
-                }
+                (RowOutcome::Failed(failed), stop)
             }
+        };
+        rows.push(Row {
+            line: line.number,
+            command: line.text.trim().to_owned(),
+            outcome,
+        });
+        if stop {
+            break;
         }
-        results.push(row);
     }
-    let not_executed = lines.len() - results.len();
-    let mut detail = json!({
-        "file": batch.file,
-        "from_line": batch.from_line,
-        "commands_parsed": lines.len(),
-        "commands_executed": results.len(),
-        "failed": failed,
-        "not_executed": not_executed,
-        "results": results,
-    });
-    if save_failed {
-        detail["save_failed"] = json!(true);
-    }
-    if transaction_failed {
-        detail["transaction_failed"] = json!(true);
-    }
-    if outcome_unknown {
-        detail["outcome_unknown"] = json!(true);
-    }
+    let report = BatchReport {
+        file: batch.file.clone(),
+        from_line: batch.from_line,
+        commands_parsed: batch.lines.len(),
+        body: Body::Ran {
+            rows,
+            recovery: None,
+        },
+    };
     match last_error {
         Some(error) => {
             let message = format!(
-                "Batch failed: {failed} command(s) failed, {not_executed} not executed. \
-                 Do not replay completed edits. Last error: {error}"
+                "Batch failed: {} command(s) failed, {} not executed. \
+                 Do not replay completed edits. Last error: {error}",
+                report.failures().count(),
+                report.commands_parsed - report.rows().len(),
             );
             // Context preserves the timeout's type (exit 75) while the outer
             // error carries the batch report for the outer CLI output boundary.
-            Err(error.context(BridgeCommandError { message, detail }))
+            Err(error.context(BatchFailure { message, report }))
         }
-        None => Ok(detail),
+        None => Ok(report.to_json()),
+    }
+}
+
+fn failed_row(error: &anyhow::Error) -> FailedRow {
+    let (facts, cause) = if let Some(nested) = error.downcast_ref::<BatchFailure>() {
+        let report = &nested.report;
+        let mut request = None;
+        crate::error::identify_request(error, &mut request);
+        let mut facts = Facts::read(error, request.as_ref().unwrap_or(&Value::Null));
+        facts.save_failed = report.any(|facts| facts.save_failed);
+        facts.transaction_failed = report.any(|facts| facts.transaction_failed);
+        let report = Box::new(report.clone());
+        (facts, Cause::Batch { report, request })
+    } else {
+        let detail = crate::error::request_detail(error);
+        let facts = Facts::read(error, detail.as_ref().unwrap_or(&Value::Null));
+        (facts, Cause::Command(detail))
+    };
+    FailedRow {
+        message: error.to_string(),
+        project: error
+            .downcast_ref::<recovery::CommandTarget>()
+            .map(|target| target.project.clone()),
+        facts,
+        cause,
     }
 }
 

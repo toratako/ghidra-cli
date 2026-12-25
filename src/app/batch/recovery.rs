@@ -1,11 +1,11 @@
+use super::report::{BatchFailure, BatchReport, Body, Cause, FailedRow, RowOutcome};
 use super::PreparedBatch;
 use crate::app::project;
 use crate::app::recovery::{render_command, working_directory};
 use crate::cli::Cli;
-use crate::error::{Facts, Inspect};
-use crate::ipc::protocol::BridgeCommandError;
+use crate::error::{Inspect, Unanswered};
+use serde::ser::{SerializeMap, Serializer};
 use serde::Serialize;
-use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// Preserve the resolved project even when the command fails before returning data.
@@ -22,29 +22,107 @@ impl std::fmt::Display for CommandTarget {
 }
 
 pub(crate) fn in_project(error: anyhow::Error, project: &Path) -> anyhow::Error {
-    let message = crate::error::message(&error);
+    // A nested batch's message stands alone, whatever its last error was.
+    let message = if error.downcast_ref::<BatchFailure>().is_some() {
+        error.to_string()
+    } else {
+        crate::error::message(&error)
+    };
     error.context(CommandTarget {
         project: project.to_owned(),
         message,
     })
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 struct Location {
-    file: String,
-    line: u64,
+    file: PathBuf,
+    line: usize,
 }
 
 struct Failure<'a> {
-    row: &'a Value,
+    failed: &'a FailedRow,
     location: Location,
     parents: Vec<Location>,
 }
 
-#[derive(Serialize)]
-struct Recovery {
-    action: &'static str,
-    reason: &'static str,
+/// What the caller should do next, and why. `action` and `reason` derive from it.
+#[derive(Clone, Copy, Debug)]
+enum Advice {
+    Resume,
+    Review(Review),
+    Inspect(Inspect),
+    Retrieve(Unanswered),
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Review {
+    ContinuedExecution,
+    NestedBatch,
+    WorkingDirectory,
+    TargetContext,
+}
+
+impl Advice {
+    fn action(self) -> &'static str {
+        match self {
+            Self::Resume => "resume_from_line",
+            Self::Review(_) => "review_results",
+            Self::Inspect(_) => "inspect_state",
+            Self::Retrieve(_) => "retrieve_result",
+        }
+    }
+
+    fn reason(self) -> &'static str {
+        match self {
+            Self::Resume => "rolled_back",
+            Self::Review(Review::ContinuedExecution) => "continued_execution",
+            Self::Review(Review::NestedBatch) => "nested_batch",
+            Self::Review(Review::WorkingDirectory) => "working_directory",
+            Self::Review(Review::TargetContext) => "target_context",
+            Self::Retrieve(Unanswered::Timeout)
+            | Self::Inspect(Inspect::Unanswered(Unanswered::Timeout)) => "timeout",
+            Self::Retrieve(Unanswered::OutcomeUnknown)
+            | Self::Inspect(Inspect::Unanswered(Unanswered::OutcomeUnknown)) => "outcome_unknown",
+            Self::Inspect(Inspect::SaveFailed) => "save_failed",
+            Self::Inspect(Inspect::TransactionFailed) => "transaction_failed",
+            Self::Inspect(Inspect::PartialChangesSaved) => "partial_changes_saved",
+            Self::Inspect(Inspect::ImportSaved) => "import_saved",
+            Self::Inspect(Inspect::UnconfirmedFailure) => "unconfirmed_failure",
+        }
+    }
+
+    fn message(self) -> &'static str {
+        match self {
+            Self::Resume => "Changes from the failed command were rolled back. Fix the indicated source line, then resume from that line.",
+            Self::Review(Review::ContinuedExecution) => "Other commands ran after a failure. Review all results and retry only failed or unexecuted operations; restarting at the first failure would replay completed commands.",
+            Self::Review(Review::NestedBatch) => "Resume the failed child batch first, then the unexecuted parent commands. Review the nested results; restarting the parent's batch line would replay completed child commands.",
+            Self::Review(Review::WorkingDirectory) => "Changes from the failed command were rolled back. The working directory could not be recorded in recovery arguments. Restore the original working directory and verify relative paths before resuming.",
+            Self::Review(Review::TargetContext) => "Changes from the failed command were rolled back. Verify the selected program in every project used by the remaining commands before resuming; a single restart command cannot restore the target context.",
+            Self::Retrieve(_) => "Retrieve this bridge operation's result before choosing a restart line. One batch line can send multiple operations; check the returned command before resuming.",
+            Self::Inspect(Inspect::Unanswered(_)) => "The command may still be running or may already have completed. Inspect jobs and the program state before choosing a restart line.",
+            Self::Inspect(Inspect::SaveFailed) => "Changes may remain in memory. Keep the bridge running, resolve the save failure, then retry program save for this project. Inspect the command result before choosing a restart line; do not repeat the edit.",
+            Self::Inspect(Inspect::TransactionFailed) => "Rollback is unconfirmed. Keep the bridge running and close outstanding transactions through their owner before saving or retrying.",
+            Self::Inspect(Inspect::PartialChangesSaved) => "Partial changes were saved. Inspect the program and any external effects before choosing a restart line.",
+            Self::Inspect(Inspect::ImportSaved) => "The import was already saved. Do not re-import. Recover the remaining import or analysis step using this command's diagnostics, then retry only failed or unexecuted operations.",
+            Self::Inspect(Inspect::UnconfirmedFailure) => "Rollback has not been confirmed. Inspect this command's result and any program or external effects before retrying.",
+        }
+    }
+}
+
+impl Serialize for Advice {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(2))?;
+        map.serialize_entry("action", self.action())?;
+        map.serialize_entry("reason", self.reason())?;
+        map.end()
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct Recovery {
+    #[serde(flatten)]
+    advice: Advice,
     #[serde(flatten)]
     location: Location,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -53,29 +131,29 @@ struct Recovery {
     #[serde(skip_serializing_if = "Option::is_none")]
     program: Option<String>,
     working_directory: Option<PathBuf>,
-    message: String,
+    message: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     argv: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     job_id: Option<String>,
 }
 
-fn failures<'a>(report: &'a Value, parents: &[Location], found: &mut Vec<Failure<'a>>) {
-    let Some(rows) = report["results"].as_array() else {
-        return;
-    };
-    for row in rows.iter().filter(|row| row.get("error").is_some()) {
-        let location = Location {
-            file: report["file"].as_str().unwrap_or_default().to_owned(),
-            line: row["line"].as_u64().unwrap_or_default(),
+fn failures<'a>(report: &'a BatchReport, parents: &[Location], found: &mut Vec<Failure<'a>>) {
+    for row in report.rows() {
+        let RowOutcome::Failed(failed) = &row.outcome else {
+            continue;
         };
-        if row["detail"]["results"].is_array() {
+        let location = Location {
+            file: report.file.clone(),
+            line: row.line,
+        };
+        if let Cause::Batch { report, .. } = &failed.cause {
             let mut parents = parents.to_vec();
             parents.push(location);
-            failures(&row["detail"], &parents, found);
+            failures(report, &parents, found);
         } else {
             found.push(Failure {
-                row,
+                failed,
                 location,
                 parents: parents.to_vec(),
             });
@@ -83,66 +161,60 @@ fn failures<'a>(report: &'a Value, parents: &[Location], found: &mut Vec<Failure
     }
 }
 
-fn inspection(row: &Value) -> Option<Inspect> {
-    Facts::from_detail(&row["detail"], row["exit_code"] == 75).inspection()
-}
-
-fn continued_after_failure(report: &Value) -> bool {
-    let Some(rows) = report["results"].as_array() else {
-        return false;
-    };
+fn continued_after_failure(report: &BatchReport) -> bool {
+    let rows = report.rows();
     rows.iter().enumerate().any(|(index, row)| {
-        row.get("error").is_some()
-            && (index + 1 < rows.len() || continued_after_failure(&row["detail"]))
+        let RowOutcome::Failed(failed) = &row.outcome else {
+            return false;
+        };
+        index + 1 < rows.len()
+            || matches!(&failed.cause, Cause::Batch { report, .. } if continued_after_failure(report))
     })
 }
 
-fn describe(report: &Value, project: &Path) -> Option<Recovery> {
+fn describe(report: &BatchReport, project: &Path) -> Option<Recovery> {
     let mut found = Vec::new();
     failures(report, &[], &mut found);
     let first = found.first()?;
     // An earlier failed script or partially saved command also matters when a
     // later ordinary error was rolled back under --on-error continue.
-    let unsafe_failure = found
-        .iter()
-        .rev()
-        .find_map(|failure| inspection(failure.row).map(|reason| (failure, reason)));
-    let (failure, action, reason, message) = if let Some((failure, reason)) = unsafe_failure {
-        let unanswered = "The command may still be running or may already have completed. Inspect jobs and the program state before choosing a restart line.";
-        let (reason, message) = match reason {
-            Inspect::Timeout => ("timeout", unanswered),
-            Inspect::OutcomeUnknown => ("outcome_unknown", unanswered),
-            Inspect::SaveFailed => ("save_failed", "Changes may remain in memory. Keep the bridge running, resolve the save failure, then retry program save for this project. Inspect the command result before choosing a restart line; do not repeat the edit."),
-            Inspect::TransactionFailed => ("transaction_failed", "Rollback is unconfirmed. Keep the bridge running and close outstanding transactions through their owner before saving or retrying."),
-            Inspect::PartialChangesSaved => ("partial_changes_saved", "Partial changes were saved. Inspect the program and any external effects before choosing a restart line."),
-            Inspect::ImportSaved => ("import_saved", "The import was already saved. Do not re-import. Recover the remaining import or analysis step using this command's diagnostics, then retry only failed or unexecuted operations."),
-            Inspect::UnconfirmedFailure => ("unconfirmed_failure", "Rollback has not been confirmed. Inspect this command's result and any program or external effects before retrying."),
-        };
-        (failure, "inspect_state", reason, message)
+    let unsafe_failure = found.iter().rev().find_map(|failure| {
+        failure
+            .failed
+            .facts
+            .inspection()
+            .map(|reason| (failure, reason))
+    });
+    let (failure, advice) = if let Some((failure, reason)) = unsafe_failure {
+        (failure, Advice::Inspect(reason))
     } else if found.len() > 1 || continued_after_failure(report) {
-        (first, "review_results", "continued_execution", "Other commands ran after a failure. Review all results and retry only failed or unexecuted operations; restarting at the first failure would replay completed commands.")
+        (first, Advice::Review(Review::ContinuedExecution))
     } else if !first.parents.is_empty() {
-        (first, "review_results", "nested_batch", "Resume the failed child batch first, then the unexecuted parent commands. Review the nested results; restarting the parent's batch line would replay completed child commands.")
+        (first, Advice::Review(Review::NestedBatch))
     } else {
-        (first, "resume_from_line", "rolled_back", "Changes from the failed command were rolled back. Fix the indicated source line, then resume from that line.")
+        (first, Advice::Resume)
     };
+    let detail = match &failure.failed.cause {
+        Cause::Command(detail) => detail.as_ref(),
+        Cause::Batch { .. } => None,
+    };
+    let field = |key: &str| detail.and_then(|detail| detail[key].as_str());
     Some(Recovery {
-        action,
-        reason,
+        advice,
         location: failure.location.clone(),
         parents: failure.parents.clone(),
-        project: failure.row["project"]
-            .as_str()
-            .map(PathBuf::from)
+        project: failure
+            .failed
+            .project
+            .clone()
             .unwrap_or_else(|| project.to_owned()),
-        program: failure.row["detail"]["program"]
-            .as_str()
+        program: field("program")
             .filter(|name| !name.is_empty())
             .map(str::to_owned),
         working_directory: working_directory(),
-        message: message.to_owned(),
+        message: advice.message(),
         argv: None,
-        job_id: failure.row["detail"]["job_id"].as_str().map(str::to_owned),
+        job_id: field("job_id").map(str::to_owned),
     })
 }
 
@@ -150,16 +222,16 @@ fn describe(report: &Value, project: &Path) -> Option<Recovery> {
 /// for a suffix that depends on other projects' independently selected programs.
 fn same_project(
     batch: &PreparedBatch,
-    from_line: u64,
+    from_line: usize,
     root: &Path,
     projects_dir: &Option<PathBuf>,
 ) -> bool {
     batch
         .lines
         .iter()
-        .filter(|line| line.number as u64 >= from_line)
+        .filter(|line| line.number >= from_line)
         .all(|line| {
-            let cli = &line.cli;
+            let cli = line.command.cli();
             let dir = cli.projects_dir.as_ref().or(projects_dir.as_ref()).cloned();
             let path = match cli.project {
                 Some(_) => project::load_config(&dir)
@@ -168,9 +240,9 @@ fn same_project(
             };
             path.is_ok_and(|path| path == root)
                 && line
-                    .nested
-                    .as_ref()
-                    .is_none_or(|nested| same_project(nested, nested.from_line as u64, root, &dir))
+                    .command
+                    .body()
+                    .is_none_or(|body| same_project(body, body.from_line, root, &dir))
         })
 }
 
@@ -188,77 +260,120 @@ fn command(cli: &Cli, args: &[&str], project: &Path) -> Vec<String> {
 }
 
 pub(crate) fn add_recovery(
-    error: anyhow::Error,
+    mut error: anyhow::Error,
     batch: &PreparedBatch,
     cli: &Cli,
     project: &Path,
 ) -> anyhow::Error {
-    let Some(report) = error.downcast_ref::<BridgeCommandError>() else {
+    let Some(failure) = error.downcast_mut::<BatchFailure>() else {
         return error;
     };
-    let Some(mut recovery) = describe(&report.detail, project) else {
+    let Some(mut recovery) = describe(&failure.report, project) else {
         return error;
     };
-    if recovery.action == "resume_from_line" && recovery.working_directory.is_none() {
-        recovery.action = "review_results";
-        recovery.reason = "working_directory";
-        recovery.message = "Changes from the failed command were rolled back. The working directory could not be recorded in recovery arguments. Restore the original working directory and verify relative paths before resuming.".to_owned();
-    } else if recovery.action == "resume_from_line" {
-        let same_target = recovery.project == project
-            && same_project(batch, recovery.location.line, project, &cli.projects_dir);
-        if let Some(program) = recovery.program.as_ref().filter(|_| same_target) {
-            let mut argv = command(cli, &["batch"], project);
-            if let Some(java_home) = &cli.java_home {
-                argv.push(format!("--java-home={}", java_home.display()));
+    match recovery.advice {
+        Advice::Resume if recovery.working_directory.is_none() => {
+            recovery.advice = Advice::Review(Review::WorkingDirectory);
+        }
+        Advice::Resume => {
+            let same_target = recovery.project == project
+                && same_project(batch, recovery.location.line, project, &cli.projects_dir);
+            if let Some(program) = recovery.program.as_ref().filter(|_| same_target) {
+                let mut argv = command(cli, &["batch"], project);
+                if let Some(java_home) = &cli.java_home {
+                    argv.push(format!("--java-home={}", java_home.display()));
+                }
+                argv.extend([
+                    "--from-line".to_owned(),
+                    recovery.location.line.to_string(),
+                    "--on-error".to_owned(),
+                    "stop".to_owned(),
+                    "--program".to_owned(),
+                    program.clone(),
+                    "--".to_owned(),
+                    batch.file.to_string_lossy().into_owned(),
+                ]);
+                recovery.argv = Some(argv);
+            } else {
+                recovery.advice = Advice::Review(Review::TargetContext);
             }
-            argv.extend([
-                "--from-line".to_owned(),
-                recovery.location.line.to_string(),
-                "--on-error".to_owned(),
-                "stop".to_owned(),
-                "--program".to_owned(),
-                program.clone(),
-                "--".to_owned(),
-                batch.file.to_string_lossy().into_owned(),
-            ]);
-            recovery.argv = Some(argv);
-        } else {
-            recovery.action = "review_results";
-            recovery.reason = "target_context";
-            recovery.message = "Changes from the failed command were rolled back. Verify the selected program in every project used by the remaining commands before resuming; a single restart command cannot restore the target context.".to_owned();
         }
-    } else if matches!(recovery.reason, "timeout" | "outcome_unknown") {
-        if let Some(id) = recovery.job_id.as_deref() {
-            recovery.action = "retrieve_result";
-            recovery.message = "Retrieve this bridge operation's result before choosing a restart line. One batch line can send multiple operations; check the returned command before resuming.".to_owned();
-            recovery.argv = Some(command(cli, &["job", "result", id], &recovery.project));
-        } else {
-            recovery.argv = Some(command(cli, &["job", "list"], &recovery.project));
+        Advice::Inspect(Inspect::Unanswered(unanswered)) => {
+            if let Some(id) = recovery.job_id.as_deref() {
+                recovery.advice = Advice::Retrieve(unanswered);
+                recovery.argv = Some(command(cli, &["job", "result", id], &recovery.project));
+            } else {
+                recovery.argv = Some(command(cli, &["job", "list"], &recovery.project));
+            }
         }
-    } else if recovery.reason == "save_failed" {
-        recovery.argv = Some(command(cli, &["program", "save"], &recovery.project));
+        Advice::Inspect(Inspect::SaveFailed) => {
+            recovery.argv = Some(command(cli, &["program", "save"], &recovery.project));
+        }
+        _ => {}
     }
-    let mut message = format!(
-        "{}\n{}:{}: {}",
-        report.message, recovery.location.file, recovery.location.line, recovery.message
-    );
+    recovery.message = recovery.advice.message();
+    failure.message.push_str(&format!(
+        "\n{}:{}: {}",
+        recovery.location.file.display(),
+        recovery.location.line,
+        recovery.message
+    ));
     if let Some(argv) = &recovery.argv {
         let location = recovery
             .working_directory
             .as_ref()
             .map(|path| format!(" from {}", path.display()))
             .unwrap_or_default();
-        message.push_str(&format!("\nRun{location}:\n{}", render_command(argv)));
+        failure
+            .message
+            .push_str(&format!("\nRun{location}:\n{}", render_command(argv)));
     }
-    let mut detail = report.detail.clone();
-    detail["recovery"] = serde_json::to_value(recovery).expect("batch recovery is serializable");
-    error.context(BridgeCommandError { message, detail })
+    if let Body::Ran { recovery: slot, .. } = &mut failure.report.body {
+        *slot = Some(Box::new(recovery));
+    }
+    error
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use crate::app::batch::report::Row;
+    use crate::error::Facts;
+    use serde_json::{json, Value};
+
+    fn report(file: &str, rows: Vec<Row>) -> BatchReport {
+        BatchReport {
+            file: file.into(),
+            from_line: 1,
+            commands_parsed: rows.len(),
+            body: Body::Ran {
+                rows,
+                recovery: None,
+            },
+        }
+    }
+
+    fn row(line: usize, outcome: RowOutcome) -> Row {
+        Row {
+            line,
+            command: "command".into(),
+            outcome,
+        }
+    }
+
+    fn failed(cause: Cause, detail: &Value) -> RowOutcome {
+        RowOutcome::Failed(FailedRow {
+            message: "rejected".into(),
+            project: None,
+            facts: Facts::from_detail(detail, false),
+            cause,
+        })
+    }
+
+    fn command_failure(line: usize, detail: Value) -> Row {
+        let cause = Cause::Command(Some(detail.clone()));
+        row(line, failed(cause, &detail))
+    }
 
     #[test]
     fn partial_or_unconfirmed_edits_take_precedence_over_later_rollbacks() {
@@ -274,13 +389,16 @@ mod tests {
             (json!({"transaction_failed": true}), "transaction_failed"),
             (json!({}), "unconfirmed_failure"),
         ] {
-            let report = json!({"file": "edits.ghidra", "results": [
-                {"line": 4, "error": "first", "detail": detail},
-                {"line": 5, "error": "later", "detail": {"rolled_back": true, "program": "/B"}},
-            ]});
+            let report = report(
+                "edits.ghidra",
+                vec![
+                    command_failure(4, detail),
+                    command_failure(5, json!({"rolled_back": true, "program": "/B"})),
+                ],
+            );
             let recovery = describe(&report, Path::new("project")).unwrap();
-            assert_eq!(recovery.action, "inspect_state");
-            assert_eq!(recovery.reason, reason);
+            assert_eq!(recovery.advice.action(), "inspect_state");
+            assert_eq!(recovery.advice.reason(), reason);
             assert_eq!(recovery.location.line, 4);
             assert!(recovery.argv.is_none());
         }
@@ -288,17 +406,21 @@ mod tests {
 
     #[test]
     fn nested_continuation_is_not_a_contiguous_restart() {
-        let report = json!({"file": "parent.ghidra", "results": [
-            {"line": 2, "error": "child failed", "detail": {
-                "file": "child.ghidra", "results": [
-                    {"line": 10, "error": "rejected", "detail": {"rolled_back": true}},
-                    {"line": 11, "result": {}},
-                ]
-            }}
-        ]});
-        let recovery = describe(&report, Path::new("project")).unwrap();
-        assert_eq!(recovery.reason, "continued_execution");
-        assert_eq!(recovery.location.file, "child.ghidra");
+        let child = report(
+            "child.ghidra",
+            vec![
+                command_failure(10, json!({"rolled_back": true})),
+                row(11, RowOutcome::Done(json!({}))),
+            ],
+        );
+        let cause = Cause::Batch {
+            report: Box::new(child),
+            request: None,
+        };
+        let parent = report("parent.ghidra", vec![row(2, failed(cause, &json!({})))]);
+        let recovery = describe(&parent, Path::new("project")).unwrap();
+        assert_eq!(recovery.advice.reason(), "continued_execution");
+        assert_eq!(recovery.location.file, Path::new("child.ghidra"));
         assert_eq!(recovery.location.line, 10);
         assert!(recovery.argv.is_none());
     }

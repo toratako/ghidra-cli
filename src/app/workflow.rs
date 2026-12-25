@@ -41,16 +41,11 @@ impl BridgeExecution {
         let project_key = bridge::project_hash(&project_path)?;
 
         let selection = ProgramSelection::default();
-        let result = match &cli.command {
-            Commands::Batch(args) => self.execute_batch(
-                cli,
-                args,
-                prepared_batch.expect("batch input was validated before execution"),
-                &project_path,
-                &project_key,
-                batch_line,
-            ),
-            _ => execute_single(
+        let result = match prepared_batch {
+            Some(prepared) => {
+                self.execute_batch(cli, prepared, &project_path, &project_key, batch_line)
+            }
+            None => execute_single(
                 cli,
                 output,
                 &config,
@@ -97,7 +92,6 @@ impl BridgeExecution {
     fn execute_batch(
         &mut self,
         cli: &Cli,
-        args: &cli::BatchArgs,
         prepared: &batch::PreparedBatch,
         project_path: &Path,
         project_key: &str,
@@ -106,12 +100,11 @@ impl BridgeExecution {
         // Apply intent only when the first selected line executes: an empty
         // nested batch must not change the target of later edits.
         let mut program_intent = cli.program.clone();
-        let on_error = args.on_error.unwrap_or(cli::BatchErrorPolicy::Continue);
-        batch::execute_batch(prepared, on_error, |line| {
+        batch::execute_batch(prepared, |line| {
             if let Some(program) = program_intent.take() {
                 self.programs.insert(project_key.to_owned(), program);
             }
-            let mut sub_cli = line.cli.clone();
+            let mut sub_cli = line.command.cli().clone();
             if sub_cli.project.is_none() {
                 sub_cli.project = Some(project_path.to_string_lossy().into_owned());
             }
@@ -121,11 +114,8 @@ impl BridgeExecution {
             if sub_cli.java_home.is_none() {
                 sub_cli.java_home = cli.java_home.clone();
             }
-            if let Commands::Batch(nested) = &mut sub_cli.command {
-                nested.on_error.get_or_insert(on_error);
-            }
             sub_cli.quiet = true;
-            let result = self.execute(&sub_cli, line.nested.as_ref(), true)?;
+            let result = self.execute(&sub_cli, line.command.body(), true)?;
             output::process_batch_result(result)
         })
         .map_err(|error| {

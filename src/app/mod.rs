@@ -64,6 +64,7 @@ fn run_with_bridge(cli: Cli) -> anyhow::Result<()> {
             let prepared = batch::prepare(
                 std::path::Path::new(&args.script_file),
                 args.from_line.map(|line| line.get()),
+                args.on_error,
                 |sub_cli| {
                     anyhow::ensure!(
                         !is_local(&sub_cli.command),
@@ -92,33 +93,27 @@ fn run_with_bridge(cli: Cli) -> anyhow::Result<()> {
     match result {
         Ok(result) => output::print_result(&cli, result),
         Err(error) => {
-            if matches!(cli.command, Commands::Batch(_)) {
-                if let Some(batch) =
-                    error.downcast_ref::<crate::ipc::protocol::BridgeCommandError>()
-                {
-                    if batch.detail.get("results").is_some() {
-                        // A batch report is a result even when some rows failed. Only
-                        // the outer invocation writes it; nested reports stay in rows.
-                        output::print_result(
-                            &cli,
-                            CommandResult {
-                                value: batch.detail.clone(),
-                                query: Query::default(),
-                                shape: ResultShape::Value,
-                                page: None,
-                            },
-                        )?;
-                        let mut summary = batch.detail.clone();
-                        summary.as_object_mut().unwrap().remove("results");
-                        let message = batch.message.clone();
-                        return Err(error.context(crate::ipc::protocol::BridgeCommandError {
-                            message,
-                            detail: summary,
-                        }));
-                    }
-                }
-            }
-            Err(error)
+            let Some(failure) = error.downcast_ref::<batch::BatchFailure>() else {
+                return Err(error);
+            };
+            // A batch report is a result even when some rows failed. Only
+            // the outer invocation writes it; nested reports stay in rows.
+            let mut report = failure.report.to_json();
+            output::print_result(
+                &cli,
+                CommandResult {
+                    value: report.clone(),
+                    query: Query::default(),
+                    shape: ResultShape::Value,
+                    page: None,
+                },
+            )?;
+            report.as_object_mut().unwrap().remove("results");
+            let message = failure.message.clone();
+            Err(error.context(crate::ipc::protocol::BridgeCommandError {
+                message,
+                detail: report,
+            }))
         }
     }
 }

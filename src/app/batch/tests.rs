@@ -1,5 +1,6 @@
 use super::*;
-use crate::ipc::protocol::BridgeTimeoutError;
+use crate::ipc::protocol::{BridgeCommandError, BridgeTimeoutError};
+use serde_json::json;
 
 fn execute_test_batch(
     content: &str,
@@ -10,17 +11,27 @@ fn execute_test_batch(
         .map(|(number, text)| PreparedLine {
             number,
             text: text.to_owned(),
-            cli: Cli::try_parse_from(["ghidra-cli", "program", "info"]).unwrap(),
-            nested: None,
+            command: PreparedCommand::Single(
+                Cli::try_parse_from(["ghidra-cli", "program", "info"]).unwrap(),
+            ),
         })
         .collect();
     let batch = PreparedBatch {
         file: PathBuf::from("test.ghidra"),
         from_line: 1,
+        on_error: policy,
         commands_parsed: lines.len(),
         lines,
     };
-    execute_batch(&batch, policy, |line| execute(&line.text))
+    execute_batch(&batch, |line| execute(&line.text))
+}
+
+fn failed_report(error: &anyhow::Error) -> serde_json::Value {
+    error
+        .downcast_ref::<BatchFailure>()
+        .unwrap()
+        .report
+        .to_json()
 }
 
 #[test]
@@ -58,18 +69,18 @@ fn prepared_batches_execute_the_validated_content_after_files_change() {
     let child_argument = serde_json::to_string(&child).unwrap();
     std::fs::write(&outer, format!("batch {child_argument}\nprogram stats\n")).unwrap();
     std::fs::write(&child, "program info\n").unwrap();
-    let prepared = prepare(&outer, None, |_| Ok(())).unwrap();
+    let prepared = prepare(&outer, None, None, |_| Ok(())).unwrap();
 
     // Replacing either source after preflight must not change what executes.
     std::fs::write(&outer, "comment set 0x1000 --text changed\n").unwrap();
     std::fs::remove_file(&child).unwrap();
     let mut executed = Vec::new();
-    let report = execute_batch(&prepared, BatchErrorPolicy::Continue, |line| {
-        if let Some(nested) = &line.nested {
-            execute_batch(nested, BatchErrorPolicy::Continue, |line| {
+    let report = execute_batch(&prepared, |line| {
+        if let Some(body) = line.command.body() {
+            execute_batch(body, |line| {
                 executed.push(line.text.clone());
                 assert!(matches!(
-                    line.cli.command,
+                    line.command.cli().command,
                     Commands::Program(crate::cli::ProgramCommands::Info(_))
                 ));
                 Ok(json!({"name": "original"}))
@@ -77,7 +88,7 @@ fn prepared_batches_execute_the_validated_content_after_files_change() {
         } else {
             executed.push(line.text.clone());
             assert!(matches!(
-                line.cli.command,
+                line.command.cli().command,
                 Commands::Program(crate::cli::ProgramCommands::Stats(_))
             ));
             Ok(json!({"functions": 1}))
@@ -106,7 +117,7 @@ fn batch_keeps_successes_and_error_detail_and_returns_failure() {
             }
         })
         .unwrap_err();
-        let detail = &error.downcast_ref::<BridgeCommandError>().unwrap().detail;
+        let detail = failed_report(&error);
         assert_eq!(calls.len(), executed);
         assert_eq!(detail["commands_parsed"], 3);
         assert_eq!(detail["commands_executed"], executed);
@@ -144,7 +155,7 @@ fn batch_stops_on_transaction_or_save_failure_including_at_end_of_nested_batch()
                 })
             })
             .unwrap_err();
-            let detail = &error.downcast_ref::<BridgeCommandError>().unwrap().detail;
+            let detail = failed_report(&error);
             assert_eq!(calls, 1);
             assert_eq!(detail["not_executed"], 1);
             assert_eq!(detail[flag], true);
@@ -174,7 +185,7 @@ fn batch_can_continue_after_completed_request_rollback() {
         }
     })
     .unwrap_err();
-    let detail = &error.downcast_ref::<BridgeCommandError>().unwrap().detail;
+    let detail = failed_report(&error);
     assert_eq!(calls, 2);
     assert_eq!(detail["not_executed"], 0);
     assert_eq!(detail["results"][0]["detail"]["rolled_back"], true);
@@ -201,7 +212,7 @@ fn batch_timeout_retains_exit_classification_and_stops() {
         .unwrap_err();
         assert_eq!(calls, 1);
         assert!(error.downcast_ref::<BridgeTimeoutError>().is_some());
-        let detail = &error.downcast_ref::<BridgeCommandError>().unwrap().detail;
+        let detail = failed_report(&error);
         assert_eq!(detail["results"][0]["exit_code"], 75);
         assert_eq!(
             detail["results"][0]["detail"]["results"][0]["exit_code"],

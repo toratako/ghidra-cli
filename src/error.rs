@@ -114,11 +114,17 @@ pub(crate) struct Facts {
     pub import_saved: bool,
 }
 
+/// A request whose final response never arrived.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Unanswered {
+    Timeout,
+    OutcomeUnknown,
+}
+
 /// Why the program state must be inspected before anything is run again.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Inspect {
-    Timeout,
-    OutcomeUnknown,
+    Unanswered(Unanswered),
     SaveFailed,
     TransactionFailed,
     PartialChangesSaved,
@@ -162,9 +168,9 @@ impl Facts {
     /// The most severe reason wins. `None` means the edit is confirmed rolled back.
     pub(crate) fn inspection(self) -> Option<Inspect> {
         if self.timed_out {
-            Some(Inspect::Timeout)
+            Some(Inspect::Unanswered(Unanswered::Timeout))
         } else if self.outcome_unknown {
-            Some(Inspect::OutcomeUnknown)
+            Some(Inspect::Unanswered(Unanswered::OutcomeUnknown))
         } else if self.save_failed {
             Some(Inspect::SaveFailed)
         } else if self.transaction_failed {
@@ -197,6 +203,12 @@ pub(crate) fn request_detail(error: &anyhow::Error) -> Option<Value> {
     let mut detail = error
         .downcast_ref::<BridgeCommandError>()
         .map(|error| error.detail.clone());
+    identify_request(error, &mut detail);
+    detail
+}
+
+/// Mark a request that was never answered and name its job, so the result can be retrieved.
+pub(crate) fn identify_request(error: &anyhow::Error, detail: &mut Option<Value>) {
     if error.downcast_ref::<BridgeOutcomeUnknownError>().is_some()
         || error.downcast_ref::<BridgeTimeoutError>().is_some()
     {
@@ -208,7 +220,6 @@ pub(crate) fn request_detail(error: &anyhow::Error) -> Option<Value> {
         detail["job_id"] = serde_json::json!(job.id);
         detail["command"] = serde_json::json!(job.command);
     }
-    detail
 }
 
 /// Share structured diagnostics between standalone errors and workflow checkpoints.

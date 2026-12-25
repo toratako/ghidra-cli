@@ -29,7 +29,7 @@ or importing; the decompiler and shutdown budgets are checked only where used.
 | `execute/namespaces.rs` | Resolve exact namespace paths and guard mutation targets and destination parents |
 | `execute/type_archives.rs` | Resolve GDT paths and select roots with guarded source snapshots |
 | `execute/scripts.rs` | Prepare script paths, stdin source, and expected artifact paths before dispatch |
-| `batch.rs`, `batch/recovery.rs` | Validate and freeze selected batch input before bridge work; aggregate execution results, apply the error policy, and derive recovery guidance |
+| `batch.rs`, `batch/report.rs`, `batch/recovery.rs` | Validate and freeze selected batch input before bridge work, resolving each nested error policy; execute rows into a typed report, and derive recovery guidance from its failures |
 | `import.rs` | Coordinate durable import, bridge startup, and analysis; advance checkpoints at side-effect boundaries |
 | `import/options.rs` | Validate and construct loader options for both batch preflight and execution |
 | `import/progress.rs` | Retain import checkpoints and enrich failures with loader evidence and recovery guidance |
@@ -126,7 +126,8 @@ Preflight failure reports `validation_failed`, `validation_errors`, and zero
 skipped lines and their includes are not checked. Nested selections are local to
 each file. Reports retain original line numbers and count only selected commands.
 
-Batch execution errors retain attempted results internally, including nested reports. The
+Batch execution errors carry the typed `BatchReport` in `BatchFailure`, including nested
+reports; it is serialized only at the output boundary. The
 outer invocation prints the report to stdout using the same format as a successful
 batch, then reports summary diagnostics on stderr and exits nonzero. Commands run
 sequentially, with one transaction boundary per bridge request; a batch is never
