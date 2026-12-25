@@ -19,9 +19,37 @@ final class MemorySources {
 
   record OriginalRead(String hex, JsonArray mappings) {}
 
+  /** Where the preserved bytes behind an address come from, or why there are none. */
+  private sealed interface Source {}
+
+  /** Preserved bytes correspond one to one, from {@code offset} within {@code file} at start. */
+  private record Mapped(FileBytes file, Address start, long offset) implements Source {
+    long offsetAt(Address address) {
+      return Math.addExact(offset, address.subtract(start));
+    }
+  }
+
+  private sealed interface Unavailable extends Source {
+    String reason();
+  }
+
+  private record Unsupported(String reason) implements Unavailable {}
+
+  private record Unmapped(String reason) implements Unavailable {}
+
+  private sealed interface Lookup {
+    Source source();
+  }
+
+  /** No block interval holds the address. */
+  private record Gap(Unmapped source) implements Lookup {}
+
+  private record Interval(MemoryBlock block, Address start, Address end, long length, Source source)
+      implements Lookup {}
+
   static JsonObject describe(ProgramSession session, Address address) throws Exception {
     Snapshot sources = new Snapshot(session);
-    return sources.at(address).description(sources, address);
+    return sources.describe(sources.at(address).source(), address);
   }
 
   static JsonObject fileMappings(ProgramSession session, Long fileOffset, Address sourceAt)
@@ -29,40 +57,45 @@ final class MemorySources {
     Snapshot sources = new Snapshot(session);
     FileBytes selected = null;
     if (sourceAt != null) {
-      Mapping anchor = sources.at(sourceAt);
-      if (anchor.fileBytes == null) {
-        throw new IllegalArgumentException(
-            "source_at has no direct file mapping at "
-                + AddressCodec.format(sourceAt)
-                + ": "
-                + anchor.reason);
-      }
-      selected = anchor.fileBytes;
+      Source anchor = sources.at(sourceAt).source();
+      selected =
+          switch (anchor) {
+            case Mapped mapped -> mapped.file();
+            case Unavailable unavailable ->
+                throw new IllegalArgumentException(
+                    "source_at has no direct file mapping at "
+                        + AddressCodec.format(sourceAt)
+                        + ": "
+                        + unavailable.reason());
+          };
     }
     JsonArray rows = new JsonArray();
     JsonArray unsupported = new JsonArray();
-    for (Mapping mapping : sources.mappings) {
+    for (Interval interval : sources.intervals) {
       session.monitor().checkCancelled();
-      if ("unsupported".equals(mapping.state)) {
-        JsonObject excluded = new JsonObject();
-        excluded.addProperty("address", AddressCodec.format(mapping.start));
-        excluded.addProperty("end", AddressCodec.format(mapping.end));
-        excluded.addProperty("block_start", AddressCodec.format(mapping.block.getStart()));
-        excluded.addProperty("reason", mapping.reason);
-        unsupported.add(excluded);
-        continue;
+      switch (interval.source()) {
+        case Unsupported problem -> {
+          JsonObject excluded = new JsonObject();
+          excluded.addProperty("address", AddressCodec.format(interval.start()));
+          excluded.addProperty("end", AddressCodec.format(interval.end()));
+          excluded.addProperty("block_start", AddressCodec.format(interval.block().getStart()));
+          excluded.addProperty("reason", problem.reason());
+          unsupported.add(excluded);
+        }
+        case Mapped mapped -> {
+          if (selected != null && !selected.equals(mapped.file())) continue;
+          Address address = interval.start();
+          long length = interval.length();
+          if (fileOffset != null) {
+            long first = Math.addExact(mapped.file().getFileOffset(), mapped.offset());
+            if (fileOffset < first || fileOffset - first >= length) continue;
+            address = address.addNoWrap(fileOffset - first);
+            length = 1;
+          }
+          rows.add(sources.range(interval, address, length));
+        }
+        case Unmapped unmapped -> {}
       }
-      if (mapping.fileBytes == null || (selected != null && !selected.equals(mapping.fileBytes)))
-        continue;
-      Address address = mapping.start;
-      long length = mapping.length;
-      if (fileOffset != null) {
-        long first = Math.addExact(mapping.fileBytes.getFileOffset(), mapping.offset);
-        if (fileOffset < first || fileOffset - first >= length) continue;
-        address = address.addNoWrap(fileOffset - first);
-        length = 1;
-      }
-      rows.add(mapping.range(sources, address, length));
     }
     session.monitor().checkCancelled();
     JsonObject result = new JsonObject();
@@ -87,23 +120,24 @@ final class MemorySources {
     while (offset < size) {
       session.monitor().checkCancelled();
       Address current = address.addNoWrap(offset);
-      Mapping mapping = sources.at(current);
-      if (mapping.fileBytes == null) {
+      Lookup found = sources.at(current);
+      if (!(found instanceof Interval interval && interval.source() instanceof Mapped mapped)) {
         throw new IllegalArgumentException(
             "Original bytes unavailable at "
                 + AddressCodec.format(current)
                 + ": "
-                + mapping.reason);
+                + ((Unavailable) found.source()).reason());
       }
-      int length = (int) Math.min(size - offset, mapping.end.subtract(current) + 1);
-      long fileBytesOffset = mapping.offsetAt(current);
+      int length = (int) Math.min(size - offset, interval.end().subtract(current) + 1);
+      long fileBytesOffset = mapped.offsetAt(current);
       int consumed = 0;
       while (consumed < length) {
         session.monitor().checkCancelled();
         int requested = Math.min(bytes.length, length - consumed);
         int read =
-            mapping.fileBytes.getOriginalBytes(
-                Math.addExact(fileBytesOffset, consumed), bytes, 0, requested);
+            mapped
+                .file()
+                .getOriginalBytes(Math.addExact(fileBytesOffset, consumed), bytes, 0, requested);
         if (read != requested)
           throw new IllegalStateException(
               "Incomplete preserved file read at "
@@ -111,7 +145,7 @@ final class MemorySources {
         MemoryCommands.appendHex(hex, bytes, read);
         consumed += read;
       }
-      mappings.add(mapping.range(sources, current, length));
+      mappings.add(sources.range(interval, current, length));
       offset += length;
     }
     session.monitor().checkCancelled();
@@ -121,8 +155,8 @@ final class MemorySources {
   /** Request-local: edits, moves and reopened programs must get fresh source anchors. */
   private static final class Snapshot {
     final ProgramSession session;
-    final List<Mapping> mappings = new ArrayList<>();
-    final Map<MemoryBlock, List<Mapping>> blocks = new HashMap<>();
+    final List<Interval> intervals = new ArrayList<>();
+    final Map<MemoryBlock, List<Interval>> blocks = new HashMap<>();
     // FileBytes equality identifies its database record, not its filename or span.
     final Map<FileBytes, Address> anchors = new HashMap<>();
 
@@ -131,131 +165,111 @@ final class MemorySources {
       session.monitor().checkCancelled();
       for (MemoryBlock block : session.program().getMemory().getBlocks()) {
         session.monitor().checkCancelled();
-        List<Mapping> intervals = new ArrayList<>();
+        List<Interval> own = new ArrayList<>();
         // Native source infos follow the sub-block address order, including joined blocks.
-        for (MemoryBlockSourceInfo source : block.getSourceInfos()) {
+        for (MemoryBlockSourceInfo info : block.getSourceInfos()) {
           session.monitor().checkCancelled();
-          Mapping mapping = new Mapping(block, source);
-          intervals.add(mapping);
-          mappings.add(mapping);
-          if (mapping.fileBytes != null) {
-            Address previous = anchors.get(mapping.fileBytes);
-            if (previous == null || mapping.start.compareTo(previous) < 0) {
-              anchors.put(mapping.fileBytes, mapping.start);
+          Interval interval = interval(block, info);
+          own.add(interval);
+          intervals.add(interval);
+          if (interval.source() instanceof Mapped mapped) {
+            Address previous = anchors.get(mapped.file());
+            if (previous == null || interval.start().compareTo(previous) < 0) {
+              anchors.put(mapped.file(), interval.start());
             }
           }
         }
-        blocks.put(block, intervals);
+        blocks.put(block, own);
       }
       session.monitor().checkCancelled();
     }
 
-    Mapping at(Address address) throws Exception {
+    private static Interval interval(MemoryBlock block, MemoryBlockSourceInfo info)
+        throws Exception {
+      Address start = info.getMinAddress();
+      Address end = info.getMaxAddress();
+      long length = info.getLength();
+      return new Interval(block, start, end, length, source(block, info, start, end, length));
+    }
+
+    private static Source source(
+        MemoryBlock block, MemoryBlockSourceInfo info, Address start, Address end, long length) {
+      // Indirect sources can transform or skip bytes, so never infer a direct correspondence.
+      // Native block copies can retain an indirect source extending past its address space.
+      // Classify those blocks without evaluating a source range that cannot be represented.
+      if (block.isMapped()) return new Unsupported("Indirect bit/byte memory mapping");
+      FileBytes file = info.getFileBytes().orElse(null);
+      if (file == null) return new Unmapped("No preserved file bytes");
+      long relative = info.getFileBytesOffset();
+      try {
+        if (relative < 0) return new Unsupported("File-byte offset is unavailable");
+        if (length <= 0
+            || file.getFileOffset() < 0
+            || file.getSize() <= 0
+            || length > file.getSize()
+            || relative > file.getSize() - length
+            || !start.addNoWrap(length - 1).equals(end)
+            || info.getFileBytesOffset(end) != Math.addExact(relative, length - 1)) {
+          return new Unsupported("Preserved file range is incomplete");
+        }
+        Math.addExact(file.getFileOffset(), file.getSize() - 1);
+      } catch (ArithmeticException | ghidra.program.model.address.AddressOverflowException error) {
+        return new Unsupported("Preserved file range overflows");
+      }
+      return new Mapped(file, start, relative);
+    }
+
+    Lookup at(Address address) throws Exception {
       session.monitor().checkCancelled();
       MemoryBlock block = session.program().getMemory().getBlock(address);
-      if (block == null) return new Mapping("No memory block at address");
-      List<Mapping> intervals = blocks.get(block);
+      if (block == null) return new Gap(new Unmapped("No memory block at address"));
+      List<Interval> own = blocks.get(block);
       int low = 0;
-      int high = intervals.size() - 1;
+      int high = own.size() - 1;
       // Original reads across joined blocks must not rescan their entire source list per row.
       while (low <= high) {
         session.monitor().checkCancelled();
         int middle = low + (high - low) / 2;
-        Mapping mapping = intervals.get(middle);
-        if (address.compareTo(mapping.start) < 0) high = middle - 1;
-        else if (address.compareTo(mapping.end) > 0) low = middle + 1;
-        else return mapping;
+        Interval interval = own.get(middle);
+        if (address.compareTo(interval.start()) < 0) high = middle - 1;
+        else if (address.compareTo(interval.end()) > 0) low = middle + 1;
+        else return interval;
       }
-      return new Mapping("No preserved file bytes");
-    }
-  }
-
-  private static final class Mapping {
-    final String state;
-    final String reason;
-    final MemoryBlock block;
-    final Address start;
-    final Address end;
-    final long length;
-    final FileBytes fileBytes;
-    final long offset;
-
-    Mapping(String reason) {
-      this.state = "unmapped";
-      this.reason = reason;
-      this.block = null;
-      this.start = null;
-      this.end = null;
-      this.length = 0;
-      this.fileBytes = null;
-      this.offset = -1;
+      return new Gap(new Unmapped("No preserved file bytes"));
     }
 
-    Mapping(MemoryBlock block, MemoryBlockSourceInfo source) throws Exception {
-      this.block = block;
-      this.start = source.getMinAddress();
-      this.end = source.getMaxAddress();
-      this.length = source.getLength();
-      FileBytes file = source.getFileBytes().orElse(null);
-      long relative = source.getFileBytesOffset();
-      String problem = null;
-      // Indirect sources can transform or skip bytes, so never infer a direct correspondence.
-      // Native block copies can retain an indirect source extending past its address space.
-      // Classify those blocks without evaluating a source range that cannot be represented.
-      if (block.isMapped()) {
-        problem = "Indirect bit/byte memory mapping";
-      } else if (file != null) {
-        try {
-          if (relative < 0) problem = "File-byte offset is unavailable";
-          else if (length <= 0
-              || file.getFileOffset() < 0
-              || file.getSize() <= 0
-              || length > file.getSize()
-              || relative > file.getSize() - length
-              || !start.addNoWrap(length - 1).equals(end)
-              || source.getFileBytesOffset(end) != Math.addExact(relative, length - 1)) {
-            problem = "Preserved file range is incomplete";
-          } else {
-            Math.addExact(file.getFileOffset(), file.getSize() - 1);
-          }
-        } catch (ArithmeticException
-            | ghidra.program.model.address.AddressOverflowException error) {
-          problem = "Preserved file range overflows";
-        }
-      }
-      this.state = problem != null ? "unsupported" : file == null ? "unmapped" : "mapped";
-      this.reason = problem != null ? problem : file == null ? "No preserved file bytes" : null;
-      this.fileBytes = problem == null ? file : null;
-      this.offset = relative;
-    }
-
-    long offsetAt(Address address) {
-      return Math.addExact(offset, address.subtract(start));
-    }
-
-    JsonObject description(Snapshot sources, Address address) {
+    JsonObject describe(Source source, Address address) {
       JsonObject result = new JsonObject();
-      result.addProperty("state", state);
-      if (fileBytes == null) {
-        result.addProperty("reason", reason);
-      } else {
-        long relative = offsetAt(address);
-        result.addProperty("filename", fileBytes.getFilename());
-        result.addProperty("file_offset", Math.addExact(fileBytes.getFileOffset(), relative));
-        result.addProperty("file_bytes_offset", relative);
-        result.addProperty("source_at", AddressCodec.format(sources.anchors.get(fileBytes)));
-        result.addProperty("source_file_offset", fileBytes.getFileOffset());
-        result.addProperty("source_size", fileBytes.getSize());
+      switch (source) {
+        case Mapped mapped -> {
+          FileBytes file = mapped.file();
+          long relative = mapped.offsetAt(address);
+          result.addProperty("state", "mapped");
+          result.addProperty("filename", file.getFilename());
+          result.addProperty("file_offset", Math.addExact(file.getFileOffset(), relative));
+          result.addProperty("file_bytes_offset", relative);
+          result.addProperty("source_at", AddressCodec.format(anchors.get(file)));
+          result.addProperty("source_file_offset", file.getFileOffset());
+          result.addProperty("source_size", file.getSize());
+        }
+        case Unsupported problem -> {
+          result.addProperty("state", "unsupported");
+          result.addProperty("reason", problem.reason());
+        }
+        case Unmapped unmapped -> {
+          result.addProperty("state", "unmapped");
+          result.addProperty("reason", unmapped.reason());
+        }
       }
       return result;
     }
 
-    JsonObject range(Snapshot sources, Address address, long size) throws Exception {
-      JsonObject result = description(sources, address);
+    JsonObject range(Interval interval, Address address, long size) throws Exception {
+      JsonObject result = describe(interval.source(), address);
       result.addProperty("address", AddressCodec.format(address));
       result.addProperty("end", AddressCodec.format(address.addNoWrap(size - 1)));
       result.addProperty("size", size);
-      result.addProperty("block_start", AddressCodec.format(block.getStart()));
+      result.addProperty("block_start", AddressCodec.format(interval.block().getStart()));
       return result;
     }
   }
