@@ -42,17 +42,14 @@ public final class VirtualCallersCommands {
     tableArgs.addProperty("target", required(args, "vtable"));
     tableArgs.addProperty("abi", required(args, "abi"));
     tableArgs.add("entries", args.get("entries"));
-    JsonObject table = tables.read(tableArgs);
-    Address addressPoint =
-        AddressCodec.parse(
-            session.program().getAddressFactory(), table.get("address").getAsString());
+    VtableReader.Table table = tables.read(tableArgs);
     JsonArray slots = new JsonArray();
     JsonArray unreadable = new JsonArray();
     Map<Long, JsonObject> offsets = new LinkedHashMap<>();
-    for (JsonElement element : table.getAsJsonArray("entries")) {
+    for (VtableReader.Slot candidate : table.slots()) {
       session.monitor().checkCancelled();
-      JsonObject entry = element.getAsJsonObject();
-      if (!entry.get("readable").getAsBoolean()) {
+      JsonObject entry = candidate.cell().row();
+      if (!(candidate.cell() instanceof VtableHeaders.Cell.Read read)) {
         JsonObject failure = new JsonObject();
         failure.addProperty("reason", "unreadable_vtable_entry");
         failure.add("slot_address", entry.get("address"));
@@ -60,13 +57,12 @@ public final class VirtualCallersCommands {
         unreadable.add(failure);
         continue;
       }
-      if (entry.get("is_null").getAsBoolean()) continue;
-      String match = matches(entry, target);
+      String match = matches(read.code(), target);
       if (match == null) continue;
       JsonObject slot = entry.deepCopy();
       slot.addProperty("match", match);
       slots.add(slot);
-      offsets.put(slot.get("offset").getAsLong(), slot);
+      offsets.put(candidate.offset(), slot);
     }
 
     // Resolve scope and validate budgets even if no selected slot reaches the target.
@@ -75,7 +71,8 @@ public final class VirtualCallersCommands {
       search.run(
           (function, results) -> {
             VirtualCallTrace.Findings found =
-                VirtualCallTrace.find(session, function, results, addressPoint, offsets.keySet());
+                VirtualCallTrace.find(
+                    session, function, results, table.addressPoint(), offsets.keySet());
             for (JsonElement element : found.calls()) {
               session.monitor().checkCancelled();
               JsonObject call = element.getAsJsonObject();
@@ -87,7 +84,7 @@ public final class VirtualCallersCommands {
           });
     }
     JsonObject scan = search.scan("omitted_calls");
-    boolean tableComplete = table.get("complete").getAsBoolean();
+    boolean tableComplete = table.complete();
     scan.addProperty("table_complete", tableComplete);
     if (offsets.isEmpty()) {
       // No decompilation is needed to establish an empty result for these slots.
@@ -107,7 +104,7 @@ public final class VirtualCallersCommands {
     identity.addProperty("address", AddressCodec.format(target.getEntryPoint()));
     JsonObject result = new JsonObject();
     result.add("target", identity);
-    result.add("vtable", table);
+    result.add("vtable", table.json());
     result.add("slots", slots);
     result.add("scope", search.scope());
     result.add("scan", scan);
@@ -116,11 +113,9 @@ public final class VirtualCallersCommands {
     return result;
   }
 
-  private String matches(JsonObject entry, Function target) throws CancelledException {
-    JsonElement code = entry.get("code_address");
-    if (code == null || code.isJsonNull()) return null;
-    Address address = AddressCodec.parse(session.program().getAddressFactory(), code.getAsString());
-    Function function = session.program().getFunctionManager().getFunctionAt(address);
+  private String matches(Address code, Function target) throws CancelledException {
+    if (code == null) return null;
+    Function function = session.program().getFunctionManager().getFunctionAt(code);
     Set<Address> visited = new HashSet<>();
     boolean direct = true;
     while (function != null && visited.add(function.getEntryPoint())) {

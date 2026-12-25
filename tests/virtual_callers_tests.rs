@@ -364,6 +364,10 @@ fn empty_slot_sets_partial_tables_and_request_validation_are_distinct() {
         assert_eq!(empty["slots"], json!([]), "{empty}");
         assert_eq!(empty["calls"], json!([]), "{empty}");
         assert_eq!(empty["scan"]["complete"], true, "{empty}");
+        assert_eq!(
+            empty["scan"]["stop_reason"], "target_not_in_table",
+            "{empty}"
+        );
         let partial = search(
             client,
             json!({"vtable":"0x30f8", "entries":3, "within":"known_zero"}),
@@ -377,6 +381,19 @@ fn empty_slot_sets_partial_tables_and_request_validation_are_distinct() {
         );
         assert_eq!(unreadable["slots"], json!([]), "{unreadable}");
         assert_eq!(unreadable["scan"]["complete"], false, "{unreadable}");
+        assert_eq!(
+            unreadable["scan"]["stop_reason"], "table_read_failed",
+            "{unreadable}"
+        );
+        assert_eq!(
+            unreadable["scan"]["unresolved"],
+            json!([{
+                "reason": "unreadable_vtable_entry",
+                "slot_address": "0x00006000",
+                "slot_offset": 0
+            }]),
+            "{unreadable}"
+        );
         let non_entries = search(
             client,
             json!({"vtable":"0x30a0", "entries":3, "within":"known_zero"}),

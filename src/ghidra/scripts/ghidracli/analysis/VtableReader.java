@@ -9,10 +9,18 @@ import ghidracli.protocol.JsonProtocol;
 import ghidracli.query.AddressCodec;
 import ghidracli.query.AddressResolver;
 import ghidracli.session.ProgramSession;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Bounded reads of explicitly selected ABI layouts; never searches for table boundaries. */
 final class VtableReader {
   private static final int MAX_ENTRIES = 65536;
+
+  /** A requested slot; offset is counted from the address point. */
+  record Slot(long offset, VtableHeaders.Cell cell) {}
+
+  /** One read: the typed slots callers decide on, and the row that is returned on the wire. */
+  record Table(Address addressPoint, List<Slot> slots, boolean complete, JsonObject json) {}
 
   private final ProgramSession session;
   private final AddressResolver addresses;
@@ -22,7 +30,7 @@ final class VtableReader {
     this.addresses = addresses;
   }
 
-  JsonObject read(JsonObject args) throws Exception {
+  Table read(JsonObject args) throws Exception {
     String target = string(args, "target", null);
     String abi = string(args, "abi", null);
     String encoding = string(args, "encoding", "absolute");
@@ -71,23 +79,26 @@ final class VtableReader {
         "header", abi.equals("itanium") ? reader.itanium(address, relative) : reader.msvc(address));
 
     JsonArray entries = new JsonArray();
+    List<Slot> slots = new ArrayList<>();
     int read = 0;
     for (int index = 0; index < count; index++) {
       session.monitor().checkCancelled();
       long offset = (long) index * entrySize;
-      JsonObject entry =
+      VtableHeaders.Cell cell =
           relative
               ? reader.relative(address, offset, address)
               : reader.absolute(address, offset, pointerSize);
-      entry.addProperty("index", index);
-      entry.addProperty("offset", offset);
-      if (entry.get("readable").getAsBoolean()) read++;
-      entries.add(entry);
+      cell.row().addProperty("index", index);
+      cell.row().addProperty("offset", offset);
+      if (cell instanceof VtableHeaders.Cell.Read) read++;
+      entries.add(cell.row());
+      slots.add(new Slot(offset, cell));
     }
+    boolean complete = read == count;
     result.addProperty("read_entries", read);
-    result.addProperty("complete", read == count);
+    result.addProperty("complete", complete);
     result.add("entries", entries);
-    return result;
+    return new Table(address, slots, complete, result);
   }
 
   private static String string(JsonObject args, String name, String defaultValue) {

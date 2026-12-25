@@ -17,6 +17,24 @@ import java.math.BigInteger;
  * Reads ABI fields without registering data types, applying markup, or validating a class graph.
  */
 final class VtableHeaders {
+  /** One field read from a table or its header: what later steps decide on, beside its wire row. */
+  sealed interface Cell {
+    JsonObject row();
+
+    /** destination and code are null for a null pointer and for a target that cannot be formed. */
+    record Read(Address destination, Address code, boolean overflow, JsonObject row)
+        implements Cell {}
+
+    record Unreadable(JsonObject row) implements Cell {}
+
+    default boolean complete() {
+      return this instanceof Read read && !read.overflow();
+    }
+  }
+
+  /** value is null when the bytes are unreadable. */
+  private record Scalar(BigInteger value, JsonObject row) {}
+
   private final ProgramSession session;
   private final PointerValues pointers;
   private final MemoryReads reads;
@@ -30,26 +48,25 @@ final class VtableHeaders {
   JsonObject itanium(Address addressPoint, boolean relative) throws Exception {
     int width = relative ? 4 : session.program().getDefaultPointerSize();
     JsonObject header = new JsonObject();
-    JsonObject offset = scalar(addressPoint, -2L * width, width, true);
-    header.add("offset_to_top", offset);
-    boolean complete = readable(offset);
+    Scalar offset = scalar(addressPoint, -2L * width, width, true);
+    header.add("offset_to_top", offset.row());
+    boolean complete = offset.value() != null;
     if (!relative) {
-      JsonObject rtti = absolute(addressPoint, -width, width);
-      header.add("rtti", rtti);
-      complete &= readable(rtti);
+      Cell rtti = absolute(addressPoint, -width, width);
+      header.add("rtti", rtti.row());
+      complete &= rtti.complete();
     } else {
       // LLVM CGVTables::addRelativeComponent uses the address point for every
       // relative component, including the RTTI proxy (not the component address).
-      JsonObject reference = relative(addressPoint, -4, addressPoint);
-      header.add("rtti_reference", reference);
-      complete &= readable(reference) && !reference.has("error");
-      Address proxy = target(reference);
-      if (proxy == null || isNull(reference)) {
-        header.add("rtti", null);
+      Cell reference = relative(addressPoint, -4, addressPoint);
+      header.add("rtti_reference", reference.row());
+      complete &= reference.complete();
+      if (reference instanceof Cell.Read proxy && proxy.destination() != null) {
+        Cell rtti = absolute(proxy.destination(), 0, session.program().getDefaultPointerSize());
+        header.add("rtti", rtti.row());
+        complete &= rtti.complete();
       } else {
-        JsonObject rtti = absolute(proxy, 0, session.program().getDefaultPointerSize());
-        header.add("rtti", rtti);
-        complete &= readable(rtti);
+        header.add("rtti", null);
       }
     }
     header.addProperty("complete", complete);
@@ -59,15 +76,15 @@ final class VtableHeaders {
   JsonObject msvc(Address addressPoint) throws Exception {
     int width = session.program().getDefaultPointerSize();
     JsonObject header = new JsonObject();
-    JsonObject reference = absolute(addressPoint, -width, width);
-    header.add("complete_object_locator", reference);
-    boolean complete = readable(reference);
-    Address locatorAddress = target(reference);
-    if (locatorAddress == null || isNull(reference)) {
+    Cell reference = absolute(addressPoint, -width, width);
+    header.add("complete_object_locator", reference.row());
+    boolean complete = reference.complete();
+    if (!(reference instanceof Cell.Read pointer) || pointer.destination() == null) {
       header.add("locator", null);
       header.addProperty("complete", complete);
       return header;
     }
+    Address locatorAddress = pointer.destination();
 
     JsonObject locator = new JsonObject();
     locator.addProperty("address", AddressCodec.format(locatorAddress));
@@ -91,23 +108,24 @@ final class VtableHeaders {
                 + "-bit pointers");
         complete = false;
       } else if (width == 4) {
-        locator.add("type_descriptor", absolute(locatorAddress, 12, 4));
-        locator.add("class_descriptor", absolute(locatorAddress, 16, 4));
+        locator.add("type_descriptor", absolute(locatorAddress, 12, 4).row());
+        locator.add("class_descriptor", absolute(locatorAddress, 16, 4).row());
       } else {
         Address imageBase =
             locatorAddress
                 .getAddressSpace()
                 .getAddressInThisSpaceOnly(session.program().getImageBase().getOffset());
         locator.addProperty("image_base", AddressCodec.format(imageBase));
-        JsonObject type = imageRelative(locatorAddress, 12, imageBase);
-        JsonObject hierarchy = imageRelative(locatorAddress, 16, imageBase);
-        JsonObject self = imageRelative(locatorAddress, 20, imageBase);
-        locator.add("type_descriptor", type);
-        locator.add("class_descriptor", hierarchy);
-        locator.add("self", self);
-        boolean matches = locatorAddress.equals(target(self));
+        Cell type = imageRelative(locatorAddress, 12, imageBase);
+        Cell hierarchy = imageRelative(locatorAddress, 16, imageBase);
+        Cell self = imageRelative(locatorAddress, 20, imageBase);
+        locator.add("type_descriptor", type.row());
+        locator.add("class_descriptor", hierarchy.row());
+        locator.add("self", self.row());
+        boolean matches =
+            self instanceof Cell.Read read && locatorAddress.equals(read.destination());
         locator.addProperty("self_matches", matches);
-        complete &= !type.has("error") && !hierarchy.has("error") && !self.has("error");
+        complete &= type.complete() && hierarchy.complete() && self.complete();
         if (!matches) {
           locator.addProperty(
               "error",
@@ -126,64 +144,83 @@ final class VtableHeaders {
     return header;
   }
 
-  JsonObject absolute(Address base, long offset, int width) throws Exception {
+  Cell absolute(Address base, long offset, int width) throws Exception {
     Address address = null;
     try {
       address = shift(base, offset);
       shift(address, width - 1);
       JsonObject value = pointers.read(address, width);
+      boolean isNull =
+          new BigInteger(value.get("value").getAsString().substring(2), 16).signum() == 0;
       value.addProperty("readable", true);
-      value.addProperty("is_null", raw(value).signum() == 0);
-      return value;
+      value.addProperty("is_null", isNull);
+      return decoded(value, isNull);
     } catch (MemoryAccessException | AddressOverflowException e) {
       return unreadable(address, e);
     }
   }
 
-  JsonObject relative(Address base, long offset, Address addressPoint) throws Exception {
-    JsonObject value = scalar(base, offset, 4, true);
-    value.addProperty("relative_base", AddressCodec.format(addressPoint));
-    merge(value, pointers.describeTarget(null));
-    if (!readable(value)) {
-      value.add("is_null", null);
-      return value;
-    }
-    int displacement = value.remove("signed_value").getAsInt();
-    value.addProperty("displacement", displacement);
-    value.addProperty("is_null", displacement == 0);
-    if (displacement != 0) {
-      try {
-        merge(value, pointers.describeTarget(shift(addressPoint, displacement)));
-      } catch (AddressOverflowException e) {
-        value.addProperty("error", "Relative target exceeds the address space");
-      }
-    }
-    return value;
+  Cell relative(Address base, long offset, Address addressPoint) throws Exception {
+    return displaced(
+        scalar(base, offset, 4, true),
+        addressPoint,
+        "displacement",
+        "Relative target exceeds the address space");
   }
 
-  private JsonObject imageRelative(Address base, long offset, Address imageBase) throws Exception {
-    JsonObject value = scalar(base, offset, 4, false);
-    value.addProperty("relative_base", AddressCodec.format(imageBase));
-    merge(value, pointers.describeTarget(null));
-    if (!readable(value)) {
-      value.add("is_null", null);
-      return value;
-    }
-    long rva = raw(value).longValue();
-    value.addProperty("rva", rva);
-    value.addProperty("is_null", rva == 0);
-    if (rva != 0) {
-      try {
-        merge(value, pointers.describeTarget(shift(imageBase, rva)));
-      } catch (AddressOverflowException e) {
-        value.addProperty("error", "Image-relative target exceeds the address space");
-      }
-    }
-    return value;
+  private Cell imageRelative(Address base, long offset, Address imageBase) throws Exception {
+    return displaced(
+        scalar(base, offset, 4, false),
+        imageBase,
+        "rva",
+        "Image-relative target exceeds the address space");
   }
 
-  private JsonObject scalar(Address base, long offset, int width, boolean signed) throws Exception {
+  /** A 32-bit field naming its target by distance from an origin; zero is the null pointer. */
+  private Cell displaced(Scalar field, Address origin, String key, String overflow)
+      throws Exception {
+    JsonObject value = field.row();
+    value.addProperty("relative_base", AddressCodec.format(origin));
+    merge(value, pointers.describeTarget(null));
+    if (field.value() == null) {
+      value.add("is_null", null);
+      return new Cell.Unreadable(value);
+    }
+    long distance = field.value().longValue();
+    value.remove("signed_value");
+    value.addProperty(key, distance);
+    value.addProperty("is_null", distance == 0);
+    if (distance != 0) {
+      try {
+        merge(value, pointers.describeTarget(shift(origin, distance)));
+      } catch (AddressOverflowException e) {
+        value.addProperty("error", overflow);
+        return new Cell.Read(null, null, true, value);
+      }
+    }
+    return decoded(value, distance == 0);
+  }
+
+  /** A null pointer names nothing, whatever lives at address zero. */
+  private Cell decoded(JsonObject value, boolean isNull) {
+    return new Cell.Read(
+        isNull ? null : address(value, "target_address"),
+        isNull ? null : address(value, "code_address"),
+        false,
+        value);
+  }
+
+  /** PointerValues reports the addresses it decoded only in their wire form. */
+  private Address address(JsonObject value, String key) {
+    JsonElement field = value.get(key);
+    return field.isJsonNull()
+        ? null
+        : AddressCodec.parse(session.program().getAddressFactory(), field.getAsString());
+  }
+
+  private Scalar scalar(Address base, long offset, int width, boolean signed) throws Exception {
     Address address = null;
+    BigInteger decoded = null;
     JsonObject result = new JsonObject();
     result.addProperty("size", width);
     try {
@@ -193,7 +230,8 @@ final class VtableHeaders {
       result.addProperty(
           "value",
           String.format("0x%0" + (width * 2) + "x", integer(address, bytes, 0, width, false)));
-      if (signed) result.addProperty("signed_value", integer(address, bytes, 0, width, true));
+      decoded = integer(address, bytes, 0, width, signed);
+      if (signed) result.addProperty("signed_value", decoded);
       result.addProperty("readable", true);
     } catch (MemoryAccessException | AddressOverflowException e) {
       result.addProperty("address", AddressCodec.format(address));
@@ -202,7 +240,7 @@ final class VtableHeaders {
       result.addProperty("readable", false);
       result.addProperty("error", JsonProtocol.errorMessage(e));
     }
-    return result;
+    return new Scalar(decoded, result);
   }
 
   private byte[] bytes(Address address, int width)
@@ -225,34 +263,14 @@ final class VtableHeaders {
         .getBigInteger(offset, width, signed);
   }
 
-  private JsonObject unreadable(Address address, Exception failure) throws Exception {
+  private Cell unreadable(Address address, Exception failure) throws Exception {
     JsonObject result = pointers.describeTarget(null);
     result.addProperty("address", AddressCodec.format(address));
     result.add("value", null);
     result.add("is_null", null);
     result.addProperty("readable", false);
     result.addProperty("error", JsonProtocol.errorMessage(failure));
-    return result;
-  }
-
-  private Address target(JsonObject value) {
-    JsonElement target = value.get("target_address");
-    return target == null || target.isJsonNull()
-        ? null
-        : AddressCodec.parse(session.program().getAddressFactory(), target.getAsString());
-  }
-
-  private static boolean readable(JsonObject value) {
-    return value.get("readable").getAsBoolean();
-  }
-
-  private static boolean isNull(JsonObject value) {
-    JsonElement isNull = value.get("is_null");
-    return isNull != null && !isNull.isJsonNull() && isNull.getAsBoolean();
-  }
-
-  private static BigInteger raw(JsonObject value) {
-    return new BigInteger(value.get("value").getAsString().substring(2), 16);
+    return new Cell.Unreadable(result);
   }
 
   private static void merge(JsonObject into, JsonObject fields) {
