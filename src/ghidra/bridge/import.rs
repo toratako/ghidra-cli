@@ -3,6 +3,7 @@
 use super::headless::headless_command;
 use super::{sources, startup};
 use crate::ghidra::installation::Installation;
+use crate::ipc::protocol::BridgeCommandError;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -162,55 +163,48 @@ fn execute_bootstrap(
             );
             Ok(())
         });
-    let receipt_result = (|| {
+    // Outer error: no usable receipt, so the script's outcome is unknown.
+    // Inner result: what the script itself reported.
+    let receipt = (|| {
         let receipt_bytes = std::fs::read(receipt)
             .map_err(|e| crate::error::path_io("import.receipt_read", receipt, e))
             .with_context(|| {
                 format!("Ghidra bootstrap did not produce its completion receipt: {diagnostics}")
             })?;
-        let result: Value = serde_json::from_slice(&receipt_bytes)
-            .with_context(|| format!("Invalid bootstrap receipt at {}", receipt.display()))?;
-        bootstrap_result(result)
+        serde_json::from_slice(&receipt_bytes)
+            .map(script_outcome)
+            .with_context(|| format!("Invalid bootstrap receipt at {}", receipt.display()))
     })();
-    match process_result {
-        Ok(()) => receipt_result,
-        Err(error) => {
-            // The script writes its receipt before headless shutdown. A later
-            // process failure must not erase a saved import or published GAR.
-            let (message, detail) = match receipt_result {
-                Ok(completion) => {
-                    let mut detail = completion.clone();
-                    detail.as_object_mut().unwrap().remove("status");
-                    detail["completion"] = completion;
-                    (format!("{error:#}"), detail)
-                }
-                Err(receipt_error) => {
-                    let Some(failure) =
-                        receipt_error.downcast_ref::<crate::ipc::protocol::BridgeCommandError>()
-                    else {
-                        return Err(error);
-                    };
-                    (
-                        format!("{error:#}; script failed: {receipt_error:#}"),
-                        failure.detail.clone(),
-                    )
-                }
-            };
-            Err(error.context(crate::ipc::protocol::BridgeCommandError { message, detail }))
+    let Err(error) = process_result else {
+        return Ok(receipt??);
+    };
+    // The script writes its receipt before headless shutdown. A later process
+    // failure must not erase a saved import or published GAR.
+    let (message, detail) = match receipt {
+        Ok(Ok(completion)) => {
+            let mut detail = completion.clone();
+            detail.as_object_mut().unwrap().remove("status");
+            detail["completion"] = completion;
+            (format!("{error:#}"), detail)
         }
-    }
+        Ok(Err(failure)) => (
+            format!("{error:#}; script failed: {failure}"),
+            failure.detail,
+        ),
+        Err(_) => return Err(error),
+    };
+    Err(error.context(BridgeCommandError { message, detail }))
 }
 
-fn bootstrap_result(result: Value) -> Result<Value> {
+fn script_outcome(result: Value) -> std::result::Result<Value, BridgeCommandError> {
     if result["status"] != "success" {
-        return Err(crate::ipc::protocol::BridgeCommandError {
+        return Err(BridgeCommandError {
             message: result["message"]
                 .as_str()
                 .unwrap_or("Ghidra bootstrap failed")
                 .to_owned(),
             detail: result.get("detail").cloned().unwrap_or_else(|| json!({})),
-        }
-        .into());
+        });
     }
     Ok(result)
 }
@@ -346,6 +340,60 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_launcher_exit_without_a_usable_receipt_is_not_completion() {
+        let work = tempfile::tempdir().unwrap();
+        let receipt = work.path().join("receipt.json");
+        let run = |exit: u8| {
+            execute_bootstrap(
+                Command::new("sh")
+                    .arg("-c")
+                    .arg(format!("printf 'launcher said this\\n'; exit {exit}")),
+                &receipt,
+                None,
+            )
+            .unwrap_err()
+        };
+
+        let missing = format!("{:#}", run(0));
+        assert!(
+            missing.starts_with(
+                "Ghidra bootstrap did not produce its completion receipt: launcher said this"
+            ),
+            "{missing}"
+        );
+        // The process failure, not the missing receipt, explains a failed launch.
+        assert_eq!(
+            format!("{:#}", run(7)),
+            "Ghidra bootstrap failed (exit Some(7)): launcher said this\n"
+        );
+
+        std::fs::write(&receipt, b"not json").unwrap();
+        let invalid = format!("{:#}", run(0));
+        assert!(
+            invalid.starts_with("Invalid bootstrap receipt at "),
+            "{invalid}"
+        );
+
+        std::fs::write(
+            &receipt,
+            br#"{"status":"error","message":"script refused","detail":{"stage":"import.load"}}"#,
+        )
+        .unwrap();
+        let refused = run(0);
+        assert_eq!(format!("{refused:#}"), "script refused");
+        assert_eq!(
+            crate::error::diagnostic_detail(&refused)["stage"],
+            "import.load"
+        );
+        assert_eq!(
+            format!("{:#}", run(7)),
+            "Ghidra bootstrap failed (exit Some(7)): launcher said this\n; script failed: \
+             script refused: Ghidra bootstrap failed (exit Some(7)): launcher said this\n"
+        );
+    }
+
     #[test]
     fn failed_launcher_keeps_the_script_failure_checkpoint() {
         let work = tempfile::tempdir().unwrap();
@@ -392,19 +440,15 @@ mod tests {
             "loader_diagnostics": diagnostics
         });
         let receipt: OneShotImportReceipt =
-            serde_json::from_value(bootstrap_result(success.clone()).unwrap()).unwrap();
+            serde_json::from_value(script_outcome(success.clone()).unwrap()).unwrap();
         assert_eq!(serde_json::to_value(receipt).unwrap(), success);
         let detail = json!({
             "stage": "import.save", "import_status": "unknown", "analysis_status": "completed",
             "loader_diagnostics": diagnostics
         });
-        let error = bootstrap_result(
-            json!({"status": "error", "message": "save failed", "detail": detail}),
-        )
-        .unwrap_err();
-        let failure = error
-            .downcast_ref::<crate::ipc::protocol::BridgeCommandError>()
-            .unwrap();
+        let failure =
+            script_outcome(json!({"status": "error", "message": "save failed", "detail": detail}))
+                .unwrap_err();
         assert_eq!(failure.message, "save failed");
         assert_eq!(failure.detail, detail);
     }

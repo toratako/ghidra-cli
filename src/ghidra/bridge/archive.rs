@@ -6,6 +6,13 @@ use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
+#[derive(Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum GarOperation {
+    Archive,
+    Restore,
+}
+
 pub fn archive_project(
     project: &Path,
     output: &Path,
@@ -51,10 +58,10 @@ pub fn archive_project(
             "Archive output must be outside the project's .rep directory"
         );
         stop_bridge_then(&project, crate::timeout::shutdown()?, || {
-            bootstrap(&project, &output, "archive", installation)
+            bootstrap(&project, &output, GarOperation::Archive, installation)
         })
     })();
-    annotate(result, &project, &output, "archive")
+    annotate(result, &project, &output, GarOperation::Archive)
 }
 
 pub fn restore_project(
@@ -89,9 +96,9 @@ pub fn restore_project(
         let _lock = acquire_lifecycle_lock(&project, deadline)?;
         // Ghidra's own lock in the bootstrap also protects the destination as
         // its .rep identity changes from an absent path to a real directory.
-        bootstrap(&project, &archive, "restore", installation)
+        bootstrap(&project, &archive, GarOperation::Restore, installation)
     })();
-    annotate(result, &project, &archive, "restore")
+    annotate(result, &project, &archive, GarOperation::Restore)
 }
 
 fn resolve_parent(path: &Path) -> Result<PathBuf> {
@@ -114,12 +121,12 @@ fn require_absent(path: &Path) -> Result<()> {
 fn bootstrap(
     project: &Path,
     file: &Path,
-    operation: &str,
+    operation: GarOperation,
     installation: &Installation,
 ) -> Result<Value> {
     #[derive(serde::Serialize)]
     struct Request<'a> {
-        archive_operation: &'a str,
+        archive_operation: GarOperation,
         project_path: &'a Path,
         file: &'a Path,
         workspace: &'a Path,
@@ -174,16 +181,21 @@ fn bootstrap(
     result
 }
 
-fn annotate(result: Result<Value>, project: &Path, file: &Path, operation: &str) -> Result<Value> {
+fn annotate(
+    result: Result<Value>,
+    project: &Path,
+    file: &Path,
+    operation: GarOperation,
+) -> Result<Value> {
     result.map_err(|error| {
         let mut detail = crate::error::diagnostic_detail(&error);
         detail["operation"] = json!(operation);
         detail["project_path"] = json!(project.to_string_lossy());
-        detail[if operation == "archive" {
-            "output"
-        } else {
-            "archive"
-        }] = json!(file.to_string_lossy());
+        let file_key = match operation {
+            GarOperation::Archive => "output",
+            GarOperation::Restore => "archive",
+        };
+        detail[file_key] = json!(file.to_string_lossy());
         detail["bridge_state"] = json!(match super::read_pid_file(project) {
             Ok(Some(pid)) if super::is_pid_alive(pid) => "running",
             Ok(_) => "stopped",
