@@ -6,7 +6,6 @@ import static ghidracli.protocol.JsonProtocol.getArgString;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
-import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.symbol.SourceType;
@@ -271,12 +270,9 @@ public final class NamespaceCommands {
       session.monitor().checkCancelled();
       if (member.getSymbolType() != SymbolType.FUNCTION) continue;
       Function function = (Function) member.getObject();
-      Address[] thunks = function.getFunctionThunkAddresses(true);
-      if (thunks == null) continue;
-      for (Address address : thunks) {
+      for (Function thunk : functionQueries.thunksOf(function)) {
         session.monitor().checkCancelled();
-        Function thunk = session.program().getFunctionManager().getFunctionAt(address);
-        if (thunk != null && !ids.contains(thunk.getID())) {
+        if (!ids.contains(thunk.getID())) {
           JsonObject detail = new JsonObject();
           detail.add("function", deletionSnapshot(member));
           detail.add("outside_thunk", deletionSnapshot(thunk.getSymbol()));
@@ -314,12 +310,9 @@ public final class NamespaceCommands {
           found.put(member.getID(), functionQueries.namespaceDependentState(function));
         // Thunks outside the stored hierarchy can inherit the target's
         // signature and (for default names) its effective class namespace.
-        Address[] thunks = function.getFunctionThunkAddresses(true);
-        if (thunks == null) continue;
-        for (Address address : thunks) {
+        for (Function thunk : functionQueries.thunksOf(function)) {
           session.monitor().checkCancelled();
-          Function thunk = session.program().getFunctionManager().getFunctionAt(address);
-          if (thunk != null && !found.containsKey(thunk.getID())) {
+          if (!found.containsKey(thunk.getID())) {
             found.put(thunk.getID(), functionQueries.namespaceDependentState(thunk));
           }
         }

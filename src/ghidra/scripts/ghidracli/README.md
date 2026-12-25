@@ -35,6 +35,9 @@ acyclic imports between bridge packages.
 session for lookup/cancellation and does not depend on feature packages.
 Shared domain helpers stay with their domain: `FunctionQueries` in `function`,
 `TypeResolver` in `types`, and `MemoryBlockInfo` in `memory`.
+Enumerate indirect thunks with `FunctionQueries.thunksOf`, never
+`getFunctionThunkAddresses(true)`: the native call recurses and a deep chain
+overflows the script thread's stack, which is fatal to the bridge.
 
 Function disassembly resolves the function in `function` and reads instruction
 rows through `listing.InstructionListing`. `listing` and `memory` do not depend

@@ -15,6 +15,7 @@ import ghidra.program.model.symbol.RefType;
 import ghidra.program.model.symbol.Reference;
 import ghidra.program.model.symbol.ReferenceManager;
 import ghidra.util.exception.CancelledException;
+import ghidracli.function.FunctionQueries;
 import ghidracli.listing.InstructionFlow;
 import ghidracli.query.AddressCodec;
 import ghidracli.query.AddressResolver;
@@ -23,6 +24,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -243,26 +245,14 @@ final class CallReferences {
     Set<Address> sites = new HashSet<>();
     pending.add(callee.address());
     if (callee.function() != null) {
-      Deque<Function> functions = new ArrayDeque<>();
-      functions.addLast(callee.function());
-      while (!functions.isEmpty()) {
-        session.monitor().checkCancelled();
-        Function function = functions.removeLast();
-        addDestinations(function, pending);
-        // Native recursive thunk enumeration can overflow the Java stack on valid chains.
-        // Push direct thunks in reverse order to preserve its depth-first ordering.
-        Address[] thunks = function.getFunctionThunkAddresses(false);
-        if (thunks != null) {
-          for (int i = thunks.length - 1; i >= 0; i--) {
-            session.monitor().checkCancelled();
-            Address address = thunks[i];
-            Function thunk =
-                readFunctionMetadata(
-                    () -> session.program().getFunctionManager().getFunctionAt(address));
-            if (thunk != null) functions.addLast(thunk);
-          }
-        }
-      }
+      addDestinations(callee.function(), pending);
+      FunctionManager functions = session.program().getFunctionManager();
+      List<Function> thunks =
+          new FunctionQueries(session, addressResolver)
+              .thunksOf(
+                  callee.function(),
+                  address -> readFunctionMetadata(() -> functions.getFunctionAt(address)));
+      for (Function thunk : thunks) addDestinations(thunk, pending);
     }
     while (!pending.isEmpty()) {
       session.monitor().checkCancelled();

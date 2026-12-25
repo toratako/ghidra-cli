@@ -19,8 +19,10 @@ import ghidracli.query.AddressResolver;
 import ghidracli.query.NameSuggestions;
 import ghidracli.session.ProgramSession;
 import ghidracli.types.TypeSummary;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -56,15 +58,42 @@ public final class FunctionQueries {
     }
   }
 
+  /**
+   * Every direct and indirect thunk of target, in the depth-first order of the native {@code
+   * getFunctionThunkAddresses(true)}. That call recurses and can overflow the stack on a valid
+   * chain, so walk one direct level at a time.
+   */
+  public List<Function> thunksOf(
+      Function target, java.util.function.Function<Address, Function> lookup)
+      throws ghidra.util.exception.CancelledException {
+    List<Function> found = new ArrayList<>();
+    Deque<Function> pending = new ArrayDeque<>();
+    pending.add(target);
+    while (!pending.isEmpty()) {
+      session.monitor().checkCancelled();
+      Function function = pending.removeLast();
+      if (function != target) found.add(function);
+      Address[] direct = function.getFunctionThunkAddresses(false);
+      if (direct == null) continue;
+      for (int i = direct.length - 1; i >= 0; i--) {
+        session.monitor().checkCancelled();
+        Function thunk = lookup.apply(direct[i]);
+        if (thunk != null) pending.addLast(thunk);
+      }
+    }
+    return found;
+  }
+
+  public List<Function> thunksOf(Function target) throws ghidra.util.exception.CancelledException {
+    return thunksOf(target, session.program().getFunctionManager()::getFunctionAt);
+  }
+
   /** Native function deletion also deletes referring thunks. */
   public void requireNoOutsideThunks(Function function, Set<Long> selectedIds)
       throws ghidra.util.exception.CancelledException {
-    Address[] thunks = function.getFunctionThunkAddresses(true);
-    if (thunks == null) return;
-    for (Address address : thunks) {
+    for (Function thunk : thunksOf(function)) {
       session.monitor().checkCancelled();
-      Function thunk = session.program().getFunctionManager().getFunctionAt(address);
-      if (thunk != null && !selectedIds.contains(thunk.getID())) {
+      if (!selectedIds.contains(thunk.getID())) {
         JsonObject detail = new JsonObject();
         detail.add("function", functionContext(function));
         detail.add("outside_thunk", functionContext(thunk));

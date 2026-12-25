@@ -469,3 +469,58 @@ fn no_return_edits_through_a_thunk_name_the_changed_function() {
         assert!(direct.get("effective_function").is_none(), "{direct}");
     });
 }
+
+#[test]
+#[serial]
+fn deletion_guards_walk_deep_thunk_chains_without_native_stack_overflow() {
+    require_ghidra!();
+    let client = harness().client().unwrap();
+    let program = format!("deep-delete-thunks-{}", uuid::Uuid::new_v4());
+    client
+        .script_run_source(
+            include_str!("fixtures/readonly/CreateDeepCallThunks.java"),
+            std::slice::from_ref(&program),
+            &[],
+            false,
+        )
+        .unwrap();
+    crate::common::with_temporary_program(&client, &program, common::FIXTURE_PROGRAM, || {
+        let refused = |operation: &str, args: Value, reason: &str| {
+            let error = client
+                .send_command(operation, Some(args))
+                .expect_err("8191 thunks still refer to deep_root");
+            let error = error
+                .downcast_ref::<BridgeCommandError>()
+                .unwrap_or_else(|| panic!("structured command error: {error:?}"));
+            assert!(error.message.contains(reason), "{error}");
+            assert_eq!(error.detail["outside_thunk"]["name"], "deep_thunk_8190");
+            assert_eq!(error.detail["rolled_back"], true);
+        };
+        refused(
+            "delete_function",
+            json!({"address":"deep_root"}),
+            "would delete an unselected thunk",
+        );
+
+        command(&program, &["namespace", "create", "deep_space"]);
+        command(
+            &program,
+            &[
+                "symbol",
+                "set-namespace",
+                "deep_root",
+                "--namespace",
+                "deep_space",
+            ],
+        );
+        let namespace = client
+            .send_command("namespace_get", Some(json!({"path":"deep_space"})))
+            .unwrap();
+        refused(
+            "namespace_delete",
+            json!({"target":namespace, "recursive":true}),
+            "would delete a thunk outside its subtree",
+        );
+        assert_eq!(get(&client, "deep_space::deep_root")["name"], "deep_root");
+    });
+}
