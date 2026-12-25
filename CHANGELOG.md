@@ -19,6 +19,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   also suggested `job list`.
 - Report the result of `analysis run` when stderr has been closed. Showing
   progress crashed the command before or after the analysis ran.
+- Omit `binary_sha256` from script artifact manifests when the program records no
+  import hash, instead of reporting the placeholder `unknown`.
 
 ## [0.11.0] - 2026-12-24
 

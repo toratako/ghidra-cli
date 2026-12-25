@@ -48,9 +48,8 @@ public final class ProgramCommands {
     result.addProperty("internal_program_name", session.program().getName());
     result.addProperty("executable_path", session.program().getExecutablePath());
     result.addProperty("executable_format", session.program().getExecutableFormat());
-    result.addProperty("executable_md5", executableHash(session.program().getExecutableMD5()));
-    result.addProperty(
-        "executable_sha256", executableHash(session.program().getExecutableSHA256()));
+    result.addProperty("executable_md5", session.executableMd5());
+    result.addProperty("executable_sha256", session.executableSha256());
     String compiler = session.program().getCompiler();
     if (compiler != null && !compiler.isEmpty()) {
       result.addProperty("compiler", compiler);
@@ -69,11 +68,6 @@ public final class ProgramCommands {
     result.addProperty("function_count", fm.getFunctionCount());
 
     return result;
-  }
-
-  private static String executableHash(String hash) {
-    // ProgramDB uses this sentinel when the imported-file metadata is absent.
-    return hash == null || hash.isEmpty() || "unknown".equals(hash) ? null : hash;
   }
 
   public JsonObject handleListCallingConventions() throws CancelledException {

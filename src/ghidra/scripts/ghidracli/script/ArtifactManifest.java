@@ -130,8 +130,8 @@ final class ArtifactManifest {
     }
     if (session.program() != null) {
       m.addProperty("program", session.programName());
-      String binSha = session.program().getExecutableSHA256();
-      if (binSha != null && !binSha.isEmpty()) m.addProperty("binary_sha256", binSha);
+      String binSha = session.executableSha256();
+      if (binSha != null) m.addProperty("binary_sha256", binSha);
       m.addProperty("executable_format", session.program().getExecutableFormat());
     }
     String version = Application.getApplicationVersion();

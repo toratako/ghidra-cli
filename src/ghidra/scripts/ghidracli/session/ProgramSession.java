@@ -68,6 +68,21 @@ public final class ProgramSession {
     return file == null ? null : file.getPathname();
   }
 
+  /** MD5 of the imported file, or null when its metadata is absent. */
+  public String executableMd5() {
+    return recordedHash(program().getExecutableMD5());
+  }
+
+  /** SHA-256 of the imported file, or null when its metadata is absent. */
+  public String executableSha256() {
+    return recordedHash(program().getExecutableSHA256());
+  }
+
+  private static String recordedHash(String hash) {
+    // ProgramDB uses this sentinel when the imported-file metadata is absent.
+    return hash == null || hash.isEmpty() || "unknown".equals(hash) ? null : hash;
+  }
+
   private void setProgram(Program program) {
     script.setProgram(program);
   }

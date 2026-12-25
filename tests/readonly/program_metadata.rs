@@ -26,6 +26,19 @@ fn relocations_preserve_native_evidence_and_support_cli_queries() {
         assert_eq!(info.get("executable_md5"), Some(&Value::Null));
         assert_eq!(info.get("executable_sha256"), Some(&Value::Null));
 
+        let work = tempfile::tempdir().unwrap();
+        let artifact = work.path().join("rows.jsonl");
+        let run = client
+            .script_run_source(
+                include_str!("../fixtures/scripts/WriteOneArtifactRow.java"),
+                &[artifact.to_str().unwrap().to_owned()],
+                &[json!({"path": artifact})],
+                false,
+            )
+            .unwrap();
+        assert_eq!(run["artifacts"][0]["program"], json!(name));
+        assert_eq!(run["artifacts"][0].get("binary_sha256"), None, "{run}");
+
         let expected = json!([
             {
                 "address": "0x00001000", "type": 17, "status": "APPLIED",
