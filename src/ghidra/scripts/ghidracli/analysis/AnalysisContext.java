@@ -1,11 +1,8 @@
 package ghidracli.analysis;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.listing.Function;
 import ghidra.util.exception.CancelledException;
-import ghidra.util.task.TaskMonitor;
 import ghidracli.query.AddressCodec;
 import ghidracli.session.ProgramSession;
 import java.util.UUID;
@@ -30,20 +27,7 @@ final class AnalysisContext {
     result.addProperty("modification", Long.toString(session.program().getModificationNumber()));
     result.addProperty("function", function.getName());
     result.addProperty("address", AddressCodec.format(function.getEntryPoint()));
-    result.add("body_ranges", ranges(function.getBody(), session.monitor()));
-    return result;
-  }
-
-  static JsonArray ranges(AddressSetView addresses, TaskMonitor monitor) throws CancelledException {
-    JsonArray result = new JsonArray();
-    for (var range : addresses.getAddressRanges()) {
-      monitor.checkCancelled();
-      JsonObject row = new JsonObject();
-      row.addProperty("start", AddressCodec.format(range.getMinAddress()));
-      row.addProperty("end", AddressCodec.format(range.getMaxAddress()));
-      result.add(row);
-    }
-    monitor.checkCancelled();
+    result.add("body_ranges", AddressCodec.ranges(function.getBody(), session.monitor()));
     return result;
   }
 }

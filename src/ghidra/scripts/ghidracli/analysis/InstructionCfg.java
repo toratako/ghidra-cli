@@ -124,10 +124,10 @@ public final class InstructionCfg {
           entries.add(AddressCodec.format(address));
         }
         row.add("entries", entries);
-        row.add("ranges", AnalysisContext.ranges(nativeBlock, session.monitor()));
+        row.add("ranges", AddressCodec.ranges(nativeBlock, session.monitor()));
         row.add(
             "body_intersection",
-            AnalysisContext.ranges(nativeBlock.intersect(body), session.monitor()));
+            AddressCodec.ranges(nativeBlock.intersect(body), session.monitor()));
         row.addProperty("flows_complete", false);
         blocks.add(new Block(nativeBlock, id, row));
         nodes.add(row);
