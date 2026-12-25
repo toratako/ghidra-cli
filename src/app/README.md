@@ -23,6 +23,7 @@ or importing; the decompiler and shutdown budgets are checked only where used.
 | `options.rs` | Extract query options and fetch support from command variants |
 | `execute.rs` | Route each command family to its bridge requests, using planned list fetch arguments |
 | `execute/validation.rs` | Command-local argument, address, and target-selector checks shared by standalone and batch preflight |
+| `execute/selector.rs` | `--where` target selection over every candidate the bridge returned |
 | `execute/annotations.rs`, `execute/listing.rs`, `execute/program.rs`, `execute/references.rs`, `execute/search.rs`, `execute/types.rs`, `execute/memory.rs` | Dispatch for one command family, including comment/note input and range arguments |
 | `execute/functions.rs` | Function dispatch and guarded selection of one decompiler variable |
 | `execute/symbols.rs` | Resolve and guard symbol mutation targets |
