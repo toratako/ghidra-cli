@@ -1,6 +1,7 @@
 //! Import checkpoints and failure recovery after durable side effects.
 
 use crate::error::Facts;
+use crate::ipc::protocol::BridgeJob;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -141,19 +142,14 @@ impl ImportProgress {
                      Close outstanding transactions through their owner and inspect the program \
                      state before saving or retrying.",
                 );
+            } else if error.downcast_ref::<BridgeJob>().is_some() {
+                // An unanswered request keeps its own response, so `app::recovery`
+                // offers `job result` as the one way to learn what it did.
+                message.push_str(". Do not re-import");
             } else if let Some(program) = detail["program"].as_str() {
-                // A lost startup capability response is a control request,
-                // after import and analysis finished. It has no queued job to
-                // inspect and cannot make those completed stages unknown.
-                let unknown_job = facts.outcome_unknown
-                    && !(self.stage == "bridge.start"
-                        && matches!(self.analysis, Analysis::Completed | Analysis::Skipped)
-                        && error
-                            .downcast_ref::<crate::ipc::protocol::BridgeJob>()
-                            .is_none());
-                let (verb, target) = if unknown_job {
-                    (["job", "list"], None)
-                } else if facts.save_failed {
+                // Losing the startup capability response, which has no job, leaves
+                // the import and analysis complete: only the bridge needs starting.
+                let (verb, target) = if facts.save_failed {
                     (["program", "save"], Some(program))
                 } else {
                     // The failed selection can still identify the previous
@@ -244,6 +240,35 @@ mod tests {
         assert!(error.to_string().contains("Do not re-import"));
     }
 
+    /// What the transport returns for a sent program request without a response.
+    fn unanswered(cause: impl std::error::Error + Send + Sync + 'static) -> anyhow::Error {
+        anyhow::Error::new(cause).context(BridgeJob {
+            id: "job-id".into(),
+            command: "analysis_run".into(),
+        })
+    }
+
+    fn assert_only_job_result(error: anyhow::Error) {
+        let detail = crate::error::diagnostic_detail(&error);
+        assert_eq!(detail["import_status"], "saved");
+        assert_eq!(detail["analysis_status"], "unknown");
+        assert_eq!(detail["outcome_unknown"], true);
+        assert!(detail.get("recovery").is_none(), "{detail}");
+        assert!(error.to_string().contains("Do not re-import"), "{error}");
+        let error = crate::app::recovery::job_result(error, Path::new("project"), None);
+        assert_eq!(
+            crate::error::diagnostic_detail(&error)["recovery"]["argv"],
+            json!([
+                "ghidra-cli",
+                "job",
+                "result",
+                "job-id",
+                "--project",
+                "project"
+            ])
+        );
+    }
+
     #[test]
     fn analysis_timeout_or_save_failure_never_recommends_replaying_analysis() {
         let progress = analyzing(
@@ -251,11 +276,10 @@ mod tests {
             json!({"loader_diagnostics": {"text": "loader evidence"}}),
         );
         let timeout = progress.failure(
-            BridgeTimeoutError {
+            unanswered(BridgeTimeoutError {
                 command: "analysis_run".into(),
                 timeout_secs: 1,
-            }
-            .into(),
+            }),
             Path::new("project"),
         );
         assert!(timeout.downcast_ref::<BridgeTimeoutError>().is_some());
@@ -263,10 +287,7 @@ mod tests {
             crate::error::diagnostic_detail(&timeout)["loader_diagnostics"]["text"],
             "loader evidence"
         );
-        assert_eq!(
-            crate::error::diagnostic_detail(&timeout)["recovery"],
-            json!(["ghidra-cli", "job", "list", "--project", "project"])
-        );
+        assert_only_job_result(timeout);
         let save = progress.failure(
             BridgeCommandError {
                 message: "Save failed".into(),
@@ -289,21 +310,12 @@ mod tests {
     fn lost_analysis_response_never_recommends_replaying_analysis() {
         let progress = analyzing("saved-name", json!({}));
         let error = progress.failure(
-            crate::ipc::protocol::BridgeOutcomeUnknownError {
+            unanswered(crate::ipc::protocol::BridgeOutcomeUnknownError {
                 command: "analysis_run".into(),
-            }
-            .into(),
+            }),
             Path::new("project"),
         );
-        let detail = crate::error::diagnostic_detail(&error);
-        assert_eq!(detail["import_status"], "saved");
-        assert_eq!(detail["analysis_status"], "unknown");
-        assert_eq!(detail["outcome_unknown"], true);
-        assert_eq!(
-            detail["recovery"],
-            json!(["ghidra-cli", "job", "list", "--project", "project"])
-        );
-        assert!(!error.to_string().contains("\"analysis\",\"run\""));
+        assert_only_job_result(error);
     }
 
     #[test]

@@ -14,6 +14,9 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Show both notices in human-readable errors when a command's own changes were
   rolled back but earlier pending changes were saved while selecting its target.
   Only the rollback was reported.
+- Report an import failure with an unknown outcome once, with `job result` as
+  its only recovery command. The error text appeared twice, and a saved import
+  also suggested `job list`.
 
 ## [0.11.0] - 2026-12-24
 

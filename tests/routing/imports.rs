@@ -341,6 +341,9 @@ fn lost_import_followup_responses_recover_the_exact_job_without_reimporting() {
         assert_eq!(detail["outcome_unknown"], true, "{error}");
         assert_eq!(detail["command"], command, "{error}");
         assert_eq!(detail["loader_diagnostics"]["text"], "loader evidence\n");
+        let message = error["message"].as_str().unwrap();
+        assert!(message.contains("Do not re-import"), "{message}");
+        assert_one_job_recovery(message);
         let requests = bridge.requests.lock().unwrap();
         let followup = requests.last().unwrap();
         assert_eq!(followup["command"], command);
@@ -366,6 +369,37 @@ fn lost_import_followup_responses_recover_the_exact_job_without_reimporting() {
             1
         );
     }
+}
+
+/// The failure is told once and only `job result` is offered.
+fn assert_one_job_recovery(message: &str) {
+    assert_eq!(
+        message.matches("The command outcome is unknown").count(),
+        1,
+        "{message}"
+    );
+    assert_eq!(message.matches("job result").count(), 1, "{message}");
+    assert!(!message.contains("recovery arguments"), "{message}");
+}
+
+#[test]
+fn lost_import_response_reports_the_failure_once() {
+    let bridge = RecordedBridge::with_info(json!({
+        "protocol_version": 4, "auto_save": true, "atomic_edits": true,
+        "explicit_addresses": true,
+        "test_import_followup_error": {"command": "import", "disconnect": true},
+    }));
+    std::fs::write(bridge.root.path().join("binary"), "test input").unwrap();
+    let output = bridge
+        .command()
+        .args(["program", "import", "binary"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(error["detail"]["import_status"], "unknown", "{error}");
+    assert_eq!(error["detail"]["recovery"]["action"], "retrieve_result");
+    assert_one_job_recovery(error["message"].as_str().unwrap());
 }
 
 // APFS can reject non-UTF-8 names; Linux checks the resolved CWD against an

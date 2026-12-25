@@ -47,7 +47,7 @@ impl Session {
         let import_failure = &self.bridge_info["test_import_followup_error"];
         if matches!(
             request["command"].as_str(),
-            Some("analysis_run" | "open_program")
+            Some("import" | "analysis_run" | "open_program")
         ) && import_failure["command"] == request["command"]
         {
             if import_failure["disconnect"] == true {

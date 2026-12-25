@@ -42,8 +42,10 @@ pub(super) fn job_result(
     let location = working_directory
         .map(|path| format!(" from {}", path.display()))
         .unwrap_or_default();
+    // A workflow report may already have told the whole error chain.
     let message = format!(
-        "{error:#}\nRetrieve the result{location}:\n{}",
+        "{}\nRetrieve the result{location}:\n{}",
+        crate::error::message(&error),
         render_command(&argv)
     );
     error.context(BridgeCommandError { message, detail })
