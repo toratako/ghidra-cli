@@ -2,11 +2,11 @@ mod planner;
 
 pub(crate) use planner::{FetchParams, FetchSupport, Page, QueryPlan};
 
-use crate::address::{AddressLocation, ExplicitAddress};
+use crate::address::ExplicitAddress;
 use crate::cli::QueryOptions;
 use crate::error::{GhidraError, Result};
 use crate::filter::evaluator::{integer_text, is_address_field};
-use crate::filter::Filter;
+use crate::filter::{Filter, Number};
 use serde_json::Value as JsonValue;
 
 #[derive(Default)]
@@ -175,21 +175,18 @@ impl Query {
 
 /// Text ordered by the address or integer it spells, not by its characters.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum SpelledValue {
-    Address(AddressLocation),
+enum SpelledValue<'a> {
+    Address(ExplicitAddress<'a>),
     Integer(i128),
 }
 
-fn spelled_values(field: &str, rows: &[JsonValue]) -> Vec<Option<SpelledValue>> {
+fn spelled_values<'a>(field: &str, rows: &'a [JsonValue]) -> Vec<Option<SpelledValue<'a>>> {
     let texts = rows
         .iter()
         .map(|row| row.get(field).and_then(JsonValue::as_str));
     if is_address_field(field) {
         return texts
-            .map(|text| {
-                let address = ExplicitAddress::parse_canonical(text?)?;
-                Some(SpelledValue::Address(address.location()))
-            })
+            .map(|text| ExplicitAddress::parse_canonical(text?).map(SpelledValue::Address))
             .collect();
     }
     // Names and strings can contain individual numbers. Only a column whose
@@ -205,7 +202,9 @@ fn spelled_values(field: &str, rows: &[JsonValue]) -> Vec<Option<SpelledValue>> 
 
 fn compare_values(a: Option<&JsonValue>, b: Option<&JsonValue>) -> std::cmp::Ordering {
     match (a, b) {
-        (Some(JsonValue::Number(a)), Some(JsonValue::Number(b))) => compare_numbers(a, b),
+        (Some(JsonValue::Number(a)), Some(JsonValue::Number(b))) => {
+            Number::from(a).compare(Number::from(b))
+        }
         (Some(JsonValue::Bool(a)), Some(JsonValue::Bool(b))) => a.cmp(b),
         (Some(JsonValue::String(a)), Some(JsonValue::String(b))) => a.cmp(b),
         _ => sort_value_kind(a).cmp(&sort_value_kind(b)),
@@ -223,28 +222,6 @@ fn sort_value_kind(value: Option<&JsonValue>) -> u8 {
         Some(JsonValue::String(_)) => 3,
         Some(JsonValue::Array(_)) => 4,
         Some(JsonValue::Object(_)) => 5,
-    }
-}
-
-fn compare_numbers(a: &serde_json::Number, b: &serde_json::Number) -> std::cmp::Ordering {
-    fn integer(number: &serde_json::Number) -> Option<i128> {
-        number
-            .as_i64()
-            .map(i128::from)
-            .or_else(|| number.as_u64().map(i128::from))
-            .or_else(|| {
-                // Integral floats can also be compared exactly to JSON integers.
-                let value = number.as_f64()?;
-                (value.fract() == 0.0 && value >= i128::MIN as f64 && value < -(i128::MIN as f64))
-                    .then_some(value as i128)
-            })
-    }
-    match (integer(a), integer(b)) {
-        (Some(a), Some(b)) => a.cmp(&b),
-        _ => a
-            .as_f64()
-            .partial_cmp(&b.as_f64())
-            .unwrap_or(std::cmp::Ordering::Equal),
     }
 }
 

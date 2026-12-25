@@ -239,13 +239,9 @@ fn test_evaluate_regex_is_case_insensitive() {
     // Uppercase patterns retain the regex filter's case-insensitive default.
     let data = json!({ "name": "PK_APPITEM_ask" });
 
-    let expr = FilterExpr::StringOp {
-        field: "name".to_string(),
-        op: StringOp::Regex,
-        value: "^PK_".to_string(),
-    };
+    let filter = crate::filter::Filter::parse("name=~'^PK_'").unwrap();
 
-    assert!(evaluate(&expr, &data).unwrap());
+    assert!(filter.evaluate(&data).unwrap());
 }
 
 #[test]

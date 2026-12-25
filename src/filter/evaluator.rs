@@ -1,16 +1,21 @@
-use super::{CompareOp, ExistenceCheck, FilterExpr, LogicalOp, StringOp, Value};
+use super::{CompareOp, ExistenceCheck, FilterExpr, LogicalOp, Number, StringOp, Value};
+use crate::address::ExplicitAddress;
 use crate::error::{GhidraError, Result};
-use regex::RegexBuilder;
 use serde_json::Value as JsonValue;
 use std::borrow::Cow;
 
 pub fn evaluate(expr: &FilterExpr, data: &JsonValue) -> Result<bool> {
     match expr {
         FilterExpr::Compare { field, op, value } => evaluate_compare(field, *op, value, data),
-        FilterExpr::StringOp { field, op, value } => evaluate_string_op(field, *op, value, data),
+        FilterExpr::StringOp { field, op, value } => {
+            Ok(evaluate_string_op(field, *op, value, data))
+        }
+        FilterExpr::Regex { field, pattern } => {
+            Ok(any_text(field, data, |text| pattern.is_match(text)))
+        }
         FilterExpr::Logical { op, exprs } => evaluate_logical(*op, exprs, data),
         FilterExpr::Not(inner) => Ok(!evaluate(inner, data)?),
-        FilterExpr::Exists { field, check } => evaluate_exists(field, *check, data),
+        FilterExpr::Exists { field, check } => Ok(evaluate_exists(field, *check, data)),
         FilterExpr::In { field, values } => evaluate_in(field, values, data),
     }
 }
@@ -31,27 +36,18 @@ fn get_field_value<'a>(field: &str, data: &'a JsonValue) -> Option<&'a JsonValue
 }
 
 fn evaluate_compare(field: &str, op: CompareOp, value: &Value, data: &JsonValue) -> Result<bool> {
-    let field_value = get_field_value(field, data);
-
-    if field_value.is_none() {
+    let Some(field_value) = get_field_value(field, data) else {
         return Ok(false);
-    }
-
-    let field_value = field_value.unwrap();
+    };
 
     match (field_value, value) {
-        (JsonValue::Number(n), val) => compare_numbers(&json_number(n), val, op).ok_or_else(|| {
-            GhidraError::InvalidFilter(format!("Cannot compare number with {:?}", val))
-        }),
-        (JsonValue::String(s), val) if val.as_f64().is_some() => {
-            match parse_numeric_field(field, s) {
-                Some(field_num) => Ok(compare_numbers(&field_num, val, op).unwrap()),
-                None => Err(GhidraError::InvalidFilter(format!(
-                    "Cannot compare non-numeric string field {:?} numerically",
-                    s
-                ))),
-            }
-        }
+        (JsonValue::Number(n), val) => match val.number() {
+            Some(val) => Ok(op.accepts(Number::from(n).compare(val))),
+            None => Err(GhidraError::InvalidFilter(format!(
+                "Cannot compare number with {:?}",
+                val
+            ))),
+        },
         (JsonValue::String(s), Value::String(val)) => Ok(match op {
             CompareOp::Equal => strings_equal(field, s, val),
             CompareOp::NotEqual => !strings_equal(field, s, val),
@@ -61,6 +57,14 @@ fn evaluate_compare(field: &str, op: CompareOp, value: &Value, data: &JsonValue)
                 ))
             }
         }),
+        (JsonValue::String(s), val) => match (parse_numeric_field(field, s), val.number()) {
+            (_, None) => Ok(false),
+            (Some(n), Some(val)) => Ok(op.accepts(n.compare(val))),
+            (None, Some(_)) => Err(GhidraError::InvalidFilter(format!(
+                "Cannot compare non-numeric string field {:?} numerically",
+                s
+            ))),
+        },
         (JsonValue::Bool(b), Value::Boolean(val)) => Ok(match op {
             CompareOp::Equal => *b == *val,
             CompareOp::NotEqual => *b != *val,
@@ -91,70 +95,20 @@ fn evaluate_compare(field: &str, op: CompareOp, value: &Value, data: &JsonValue)
     }
 }
 
-fn json_number(number: &serde_json::Number) -> Value {
-    if let Some(n) = number.as_i64() {
-        Value::Integer(n)
-    } else if let Some(n) = number.as_u64() {
-        Value::Hex(n)
-    } else {
-        Value::Number(number.as_f64().unwrap())
-    }
-}
-
-// i128 holds both signed JSON integers and the complete u64 address range.
-// Integral float literals also have an exact integer representation here;
-// this avoids rounding a JSON integer against e.g. 9007199254740992.0.
-fn exact_integer(value: &Value) -> Option<i128> {
-    match value {
-        Value::Integer(n) => Some(i128::from(*n)),
-        Value::Hex(n) => Some(i128::from(*n)),
-        Value::Number(n)
-            if n.fract() == 0.0 && *n >= i128::MIN as f64 && *n < -(i128::MIN as f64) =>
-        {
-            Some(*n as i128)
-        }
-        _ => None,
-    }
-}
-
-fn compare_numbers(left: &Value, right: &Value, op: CompareOp) -> Option<bool> {
-    if let (Some(left), Some(right)) = (exact_integer(left), exact_integer(right)) {
-        return Some(match op {
-            CompareOp::Equal => left == right,
-            CompareOp::NotEqual => left != right,
-            CompareOp::Greater => left > right,
-            CompareOp::GreaterEqual => left >= right,
-            CompareOp::Less => left < right,
-            CompareOp::LessEqual => left <= right,
-        });
-    }
-    let left = left.as_f64()?;
-    let right = right.as_f64()?;
-    Some(match op {
-        CompareOp::Equal => left == right,
-        CompareOp::NotEqual => left != right,
-        CompareOp::Greater => left > right,
-        CompareOp::GreaterEqual => left >= right,
-        CompareOp::Less => left < right,
-        CompareOp::LessEqual => left <= right,
-    })
-}
-
 /// Element-vs-value equality for array-field filters. Mirrors the scalar `=`
 /// semantics (address-aware, otherwise exact for strings); type mismatches are simply
 /// not-equal rather than errors, since arrays can hold mixed content.
 fn scalar_equals(field: &str, elem: &JsonValue, val: &Value) -> bool {
-    match (elem, val) {
-        (JsonValue::String(s), Value::String(v)) => strings_equal(field, s, v),
-        (JsonValue::String(s), val) if val.as_f64().is_some() => parse_numeric_field(field, s)
-            .and_then(|n| compare_numbers(&n, val, CompareOp::Equal))
-            .unwrap_or(false),
-        (JsonValue::Number(n), v) => {
-            compare_numbers(&json_number(n), v, CompareOp::Equal).unwrap_or(false)
-        }
-        (JsonValue::Bool(b), Value::Boolean(v)) => *b == *v,
-        _ => false,
-    }
+    let number = match (elem, val) {
+        (JsonValue::String(s), Value::String(v)) => return strings_equal(field, s, v),
+        (JsonValue::Bool(b), Value::Boolean(v)) => return b == v,
+        (JsonValue::String(s), _) => parse_numeric_field(field, s),
+        (JsonValue::Number(n), _) => Some(Number::from(n)),
+        _ => None,
+    };
+    number
+        .zip(val.number())
+        .is_some_and(|(a, b)| a.compare(b).is_eq())
 }
 
 /// Address strings compare explicit components, preserving spaces and segments.
@@ -163,13 +117,8 @@ fn strings_equal(field: &str, field_val: &str, filter_val: &str) -> bool {
     if !is_address_field(field) {
         return field_val == filter_val;
     }
-    match (
-        crate::address::ExplicitAddress::parse_canonical(field_val),
-        crate::address::ExplicitAddress::parse_canonical(filter_val),
-    ) {
-        (Some(actual), Some(requested)) => actual.same_location(&requested),
-        _ => false,
-    }
+    let actual = ExplicitAddress::parse_canonical(field_val);
+    actual.is_some() && actual == ExplicitAddress::parse_canonical(filter_val)
 }
 
 /// Structured fields containing addresses rather than arbitrary text.
@@ -224,24 +173,16 @@ pub(crate) fn is_address_field(field: &str) -> bool {
 
 /// Flat explicit addresses can be compared numerically. Segmented and word
 /// offsets require their space semantics; never silently drop a component.
-fn parse_numeric_field(field: &str, s: &str) -> Option<Value> {
+fn parse_numeric_field(field: &str, s: &str) -> Option<Number> {
     if is_address_field(field) {
-        let address = crate::address::ExplicitAddress::parse_canonical(s)?;
-        if address.components.len() != 1 || address.components[0].contains('.') {
-            return None;
-        }
-        return u64::from_str_radix(&address.components[0][2..], 16)
-            .ok()
-            .map(Value::Hex);
+        return ExplicitAddress::parse_canonical(s)?
+            .flat_offset()
+            .map(|offset| Number::Integer(i128::from(offset)));
     }
     // IDs and other numeric strings follow the CLI's decimal/explicit-hex
     // grammar. Keep integers exact instead of rounding them through f64.
     if let Some(n) = integer_text(s) {
-        return Some(if n < 0 {
-            Value::Integer(n as i64)
-        } else {
-            Value::Hex(n as u64)
-        });
+        return Some(Number::Integer(n));
     }
     // Do not reinterpret an out-of-range integer as a rounded float.
     if !s.contains(['.', 'e', 'E']) {
@@ -250,7 +191,7 @@ fn parse_numeric_field(field: &str, s: &str) -> Option<Value> {
     s.parse::<f64>()
         .ok()
         .filter(|n| n.is_finite())
-        .map(Value::Number)
+        .map(Number::from)
 }
 
 /// Integers that the bridge spells as text to keep their full width.
@@ -258,40 +199,25 @@ pub(crate) fn integer_text(s: &str) -> Option<i128> {
     crate::cli::numeric::ranged::<i128>(s, i64::MIN as i128, u64::MAX as i128).ok()
 }
 
-fn evaluate_string_op(field: &str, op: StringOp, value: &str, data: &JsonValue) -> Result<bool> {
-    let field_value = get_field_value(field, data);
-
-    if field_value.is_none() {
-        return Ok(false);
-    }
-
-    let value_lower = value.to_lowercase();
-    let matches_str = |field_str: &str| -> Result<bool> {
-        Ok(match op {
-            StringOp::Contains => field_str.to_lowercase().contains(&value_lower),
-            StringOp::StartsWith => field_str.to_lowercase().starts_with(&value_lower),
-            StringOp::EndsWith => field_str.to_lowercase().ends_with(&value_lower),
-            StringOp::Regex => compiled_regex(value)?.is_match(field_str),
-        })
-    };
-
-    match field_value.unwrap() {
-        // Array fields (e.g. `tags`): any-element semantics — match if any
-        // element satisfies the predicate.
-        JsonValue::Array(elems) => {
-            for elem in elems {
-                if let Some(s) = scalar_to_string(elem) {
-                    if matches_str(&s)? {
-                        return Ok(true);
-                    }
-                }
-            }
-            Ok(false)
+fn evaluate_string_op(field: &str, op: StringOp, value: &str, data: &JsonValue) -> bool {
+    let value = value.to_lowercase();
+    any_text(field, data, |text| {
+        let text = text.to_lowercase();
+        match op {
+            StringOp::Contains => text.contains(&value),
+            StringOp::StartsWith => text.starts_with(&value),
+            StringOp::EndsWith => text.ends_with(&value),
         }
-        other => match scalar_to_string(other) {
-            Some(s) => matches_str(&s),
-            None => Ok(false),
-        },
+    })
+}
+
+/// Test a scalar field, or any scalar element of an array field (e.g. `tags`).
+fn any_text(field: &str, data: &JsonValue, matches: impl Fn(&str) -> bool) -> bool {
+    let matches = |scalar| scalar_to_string(scalar).is_some_and(|text| matches(&text));
+    match get_field_value(field, data) {
+        Some(JsonValue::Array(elems)) => elems.iter().any(matches),
+        Some(scalar) => matches(scalar),
+        None => false,
     }
 }
 
@@ -302,38 +228,6 @@ fn scalar_to_string(v: &JsonValue) -> Option<Cow<'_, str>> {
         JsonValue::Bool(b) => Some(Cow::Owned(b.to_string())),
         _ => None,
     }
-}
-
-/// Compile a filter regex once per pattern; `evaluate` runs per row, and
-/// recompiling on every row dominates runtime on large datasets.
-/// Match the original text with case-insensitive regex defaults, preserving
-/// Unicode characters and any case flags specified by the pattern.
-fn compiled_regex(pattern: &str) -> Result<std::rc::Rc<regex::Regex>> {
-    use std::cell::RefCell;
-    use std::collections::HashMap;
-    use std::rc::Rc;
-
-    thread_local! {
-        static CACHE: RefCell<HashMap<String, Rc<regex::Regex>>> = RefCell::new(HashMap::new());
-    }
-
-    CACHE.with(|cache| {
-        if let Some(re) = cache.borrow().get(pattern) {
-            return Ok(re.clone());
-        }
-        let re = Rc::new(
-            RegexBuilder::new(pattern)
-                .case_insensitive(true)
-                .build()
-                .map_err(|e| GhidraError::InvalidFilter(format!("Invalid regex: {}", e)))?,
-        );
-        cache.borrow_mut().insert(pattern.to_string(), re.clone());
-        Ok(re)
-    })
-}
-
-pub(super) fn validate_regex(pattern: &str) -> Result<()> {
-    compiled_regex(pattern).map(|_| ())
 }
 
 fn evaluate_logical(op: LogicalOp, exprs: &[FilterExpr], data: &JsonValue) -> Result<bool> {
@@ -357,10 +251,10 @@ fn evaluate_logical(op: LogicalOp, exprs: &[FilterExpr], data: &JsonValue) -> Re
     }
 }
 
-fn evaluate_exists(field: &str, check: ExistenceCheck, data: &JsonValue) -> Result<bool> {
+fn evaluate_exists(field: &str, check: ExistenceCheck, data: &JsonValue) -> bool {
     let field_value = get_field_value(field, data);
 
-    Ok(match check {
+    match check {
         ExistenceCheck::Exists => field_value.is_some(),
         ExistenceCheck::Empty => match field_value {
             None => true,
@@ -373,7 +267,7 @@ fn evaluate_exists(field: &str, check: ExistenceCheck, data: &JsonValue) -> Resu
         ExistenceCheck::Null => {
             matches!(field_value, None | Some(JsonValue::Null))
         }
-    })
+    }
 }
 
 fn evaluate_in(field: &str, values: &[Value], data: &JsonValue) -> Result<bool> {
@@ -387,13 +281,9 @@ fn evaluate_in(field: &str, values: &[Value], data: &JsonValue) -> Result<bool> 
         }
         return Ok(false);
     }
-    let field_value = get_field_value(field, data);
-
-    if field_value.is_none() {
+    let Some(field_value) = get_field_value(field, data) else {
         return Ok(false);
-    }
-
-    let field_value = field_value.unwrap();
+    };
 
     // Array fields (e.g. `tags`): any-element semantics.
     if let JsonValue::Array(elems) = field_value {

@@ -1,6 +1,6 @@
 //! Symbol dispatch and guarded target selection shared by symbol mutations.
 
-use crate::address::ExplicitAddress;
+use crate::address::{ExplicitAddress, Offset};
 use crate::app::output::describe_selector_error;
 use crate::cli::{RenameArgs, SymbolCommands};
 use crate::filter;
@@ -208,21 +208,22 @@ fn address_matches(symbol: &serde_json::Value, requested: &str) -> bool {
             None if is_default => (value, false),
             None => return None,
         };
-        let mut address = ExplicitAddress::parse(value)?;
+        let address = ExplicitAddress::parse(value)?;
         // Without the program's space registry, two unqualified components
         // might name a different space instead of a segment. Canonical
         // segmented outputs always carry their space name; require it here.
-        if address.space.is_some() || (!qualified && address.components.len() != 1) {
+        if address.space.is_some()
+            || (!qualified && matches!(address.offset, Offset::Segmented { .. }))
+        {
             return None;
         }
-        address.space = Some(space);
         Some(address)
     }
     match (
         in_space(requested, space, is_default),
         in_space(actual, space, is_default),
     ) {
-        (Some(requested), Some(actual)) => requested.same_location(&actual),
+        (Some(requested), Some(actual)) => requested == actual,
         _ => false,
     }
 }

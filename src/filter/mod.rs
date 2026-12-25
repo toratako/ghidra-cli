@@ -1,10 +1,11 @@
 pub mod evaluator;
+mod number;
 pub mod parser;
 
 use crate::error::Result;
-use serde::{Deserialize, Serialize};
+pub(crate) use number::Number;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub enum FilterExpr {
     Compare {
         field: String,
@@ -15,6 +16,10 @@ pub enum FilterExpr {
         field: String,
         op: StringOp,
         value: String,
+    },
+    Regex {
+        field: String,
+        pattern: regex::Regex,
     },
     Logical {
         op: LogicalOp,
@@ -31,7 +36,7 @@ pub enum FilterExpr {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompareOp {
     Equal,
     NotEqual,
@@ -41,45 +46,33 @@ pub enum CompareOp {
     LessEqual,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StringOp {
     Contains,   // ~
     StartsWith, // ^
     EndsWith,   // $
-    Regex,      // =~
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogicalOp {
     And,
     Or,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExistenceCheck {
     Exists,
     Empty,
     Null,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     String(String),
     Number(f64),
     Integer(i64),
     Boolean(bool),
     Hex(u64),
-}
-
-impl Value {
-    pub fn as_f64(&self) -> Option<f64> {
-        match self {
-            Value::Number(n) => Some(*n),
-            Value::Integer(i) => Some(*i as f64),
-            Value::Hex(h) => Some(*h as f64),
-            _ => None,
-        }
-    }
 }
 
 pub struct Filter {
