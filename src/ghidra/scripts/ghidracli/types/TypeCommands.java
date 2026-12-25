@@ -39,8 +39,6 @@ public final class TypeCommands {
 
   public JsonObject handleTypeList(JsonObject args)
       throws ghidra.util.exception.CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
-
     ListQuery query = new ListQuery(session, args);
     DataTypeManager dtm = session.program().getDataTypeManager();
     JsonArray types = new JsonArray();
@@ -65,8 +63,6 @@ public final class TypeCommands {
   }
 
   public JsonObject handleTypeGet(JsonObject args) throws ghidra.util.exception.CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String typeName = getArgString(args, "name");
     if (typeName == null) return errorResult("Type name required");
 
@@ -153,8 +149,6 @@ public final class TypeCommands {
   }
 
   public JsonObject handleTypeCreate(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String typeName = getArgString(args, "definition");
     if (typeName == null) return errorResult("Type name required");
 
@@ -184,7 +178,6 @@ public final class TypeCommands {
   }
 
   public JsonObject handleTypeCreateUnion(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String name = getArgString(args, "name");
     if (name == null || !name.matches("[A-Za-z_][A-Za-z0-9_]*"))
       return errorResult(
@@ -201,7 +194,6 @@ public final class TypeCommands {
   }
 
   public JsonObject handleTypeDelete(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String typeName = getArgString(args, "name");
     if (typeName == null || typeName.isEmpty()) return errorResult("Type name required");
 
@@ -229,7 +221,6 @@ public final class TypeCommands {
   }
 
   public JsonObject handleTypeRename(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String oldName = getArgString(args, "old_name");
     String newName = getArgString(args, "new_name");
     if (oldName == null || oldName.isEmpty()) return errorResult("Old type name required");
@@ -255,7 +246,6 @@ public final class TypeCommands {
   }
 
   public JsonObject handleTypeCreateEnum(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String name = getArgString(args, "name");
     JsonElement members = args.get("members");
     int size = getNonnegativeIntArg(args, "size", 4);
@@ -291,7 +281,6 @@ public final class TypeCommands {
   }
 
   public JsonObject handleTypeTypedef(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String name = getArgString(args, "name");
     String baseTypeName = getArgString(args, "base_type");
     if (name == null || baseTypeName == null) return errorResult("name and base_type required");
@@ -313,7 +302,6 @@ public final class TypeCommands {
   }
 
   public JsonObject handleTypeEnumMemberDelete(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String typeName = getArgString(args, "type_name");
     String name = getArgString(args, "member_name");
     if (typeName == null || name == null) return errorResult("type_name and member_name required");
@@ -340,7 +328,6 @@ public final class TypeCommands {
   }
 
   public JsonObject handleTypeFieldAppend(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String typeName = getArgString(args, "type_name");
     String fieldName = getArgString(args, "field_name");
     String fieldTypeName = getArgString(args, "field_type");
@@ -411,7 +398,6 @@ public final class TypeCommands {
   }
 
   public JsonObject handleTypeFieldSet(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       String targetName = getArgString(args, "type_name");
       if (targetName == null || targetName.isBlank())
@@ -468,7 +454,6 @@ public final class TypeCommands {
   }
 
   public JsonObject handleTypeFieldClear(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       Structure struct = findStructure(args);
       return StructureFields.clear(struct, TypeFields.structureSelection(struct, args))
@@ -479,7 +464,6 @@ public final class TypeCommands {
   }
 
   public JsonObject handleTypeFieldDelete(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String typeName = getArgString(args, "type_name");
     if (typeName == null || typeName.isBlank()) return errorResult("Struct or union name required");
 

@@ -19,7 +19,6 @@ public final class BitFieldCommands {
   }
 
   public JsonObject handleCreate(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       String name = getArgString(args, "type_name");
       if (name == null || name.isBlank())

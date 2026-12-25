@@ -47,8 +47,6 @@ public final class TypeImportCommands {
   }
 
   public JsonObject handleTypeImportC(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String code = getArgString(args, "code");
     if (code == null || code.trim().isEmpty()) {
       return errorResult("C code required");

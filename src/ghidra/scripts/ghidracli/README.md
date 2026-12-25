@@ -163,6 +163,8 @@ boundary (none, atomic, or non-atomic). Every program request, including
 analysis/scripts, runs inside a `ProgramSession` request boundary. Ordinary
 commands are registered atomic: failure, cancellation, or a native transaction
 abort rolls back the whole request. Unknown names get the atomic boundary.
+The table also refuses a command when no Program is open. Commands that run without
+one, or that explain its absence themselves, are registered with an explicit boundary.
 Successful requests end their transaction and save before replying. Earlier
 requests remain intact; unchanged databases are not written. Ordinary handlers
 never start/end transactions or save. They report native false returns and

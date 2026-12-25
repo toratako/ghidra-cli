@@ -1,7 +1,5 @@
 package ghidracli.program;
 
-import static ghidracli.protocol.JsonProtocol.errorResult;
-
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -32,7 +30,6 @@ public final class ProgramContextCommands {
   }
 
   public JsonObject handleList(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     var registers = new ArrayList<>(session.program().getProgramContext().getContextRegisters());
     registers.sort(Comparator.comparing(Register::getName));
     JsonArray rows = new JsonArray();
@@ -50,7 +47,6 @@ public final class ProgramContextCommands {
   }
 
   public JsonObject handleGet(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     Register register = requireRegister(args);
     Address[] range = requireRange(args, false);
     return describe(register, range[0], range[1]);
@@ -65,7 +61,6 @@ public final class ProgramContextCommands {
   }
 
   private JsonObject mutate(JsonObject args, boolean clear) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     Register register = requireRegister(args);
     Address[] range = requireRange(args, true);
     BigInteger value = clear ? null : requireValue(args, register);

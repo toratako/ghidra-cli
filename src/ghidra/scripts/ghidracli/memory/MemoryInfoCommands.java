@@ -28,7 +28,6 @@ public final class MemoryInfoCommands {
   }
 
   public JsonObject handleInfo(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     String target = getArgString(args, "address");
     if (target == null || target.isBlank()) return errorResult("Address required");
 
@@ -94,10 +93,6 @@ public final class MemoryInfoCommands {
   }
 
   public JsonObject handleMemoryBlockList() {
-    if (session.program() == null) {
-      return errorResult("No program loaded");
-    }
-
     JsonArray blocks = new JsonArray();
     Memory memory = session.program().getMemory();
 

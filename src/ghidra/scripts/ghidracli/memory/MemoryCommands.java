@@ -28,8 +28,6 @@ public final class MemoryCommands {
   }
 
   public JsonObject handleMemoryWrite(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String addressStr = getArgString(args, "address");
     String hexData = getArgString(args, "hex");
     if (addressStr == null || hexData == null) {
@@ -54,7 +52,6 @@ public final class MemoryCommands {
   }
 
   public JsonObject handleReadMemory(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String addrStr = getArgString(args, "address");
     if (addrStr == null) return errorResult("Address required");
 

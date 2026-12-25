@@ -1,6 +1,5 @@
 package ghidracli.analysis;
 
-import static ghidracli.protocol.JsonProtocol.errorResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 
 import com.google.gson.JsonArray;
@@ -37,7 +36,6 @@ public final class SemanticTypeUsesCommands {
   }
 
   public JsonObject handleVariables(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     String kind = getArgString(args, "kind");
     if (kind != null && !kind.equals("variable")) {
       throw new IllegalArgumentException("Semantic variable search requires kind variable");
@@ -56,7 +54,6 @@ public final class SemanticTypeUsesCommands {
   }
 
   public JsonObject handleFields(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     DataType target = target(args);
     DataTypeComponent field = TypeFieldTarget.resolve(target, args);
     DecompileScan search = new DecompileScan(session, functionQueries, args, "function");

@@ -196,7 +196,6 @@ public final class EquateCommands {
   }
 
   private EquateTable table() {
-    if (session.program() == null) throw new IllegalArgumentException("No program loaded");
     return session.program().getEquateTable();
   }
 

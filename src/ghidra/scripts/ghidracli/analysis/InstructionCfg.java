@@ -38,7 +38,6 @@ public final class InstructionCfg {
   }
 
   public JsonObject handle(JsonObject args) throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
     AnalysisLimits limits = AnalysisLimits.from(args);
     String target = getArgString(args, "function");
     if (target == null || target.isBlank()) return errorResult("Function target required");

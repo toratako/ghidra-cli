@@ -160,7 +160,7 @@ final class CommandDispatcher {
     atomic("rename_function", functionCommands::handleRenameFunction);
     atomic("create_function", functionCommands::handleCreateFunction);
     atomic("delete_function", functionCommands::handleDeleteFunction);
-    atomic("decompile", decompileCommands::handleDecompile);
+    register("decompile", Boundary.ATOMIC, decompileCommands::handleDecompile);
     atomic("list_strings", listingCommands::handleListStrings);
     atomic("symbol_externals", symbolCommands::handleSymbolExternals);
     atomic("symbol_entry_points", symbolCommands::handleSymbolEntryPoints);
@@ -178,13 +178,13 @@ final class CommandDispatcher {
     atomic("xref_create_memory", xrefCommands::handleCreateMemory);
     atomic("xref_delete", xrefCommands::handleDelete);
     atomic("xref_set_primary", xrefCommands::handleSetPrimary);
-    nonAtomic("import", programCommands::handleImport);
+    register("import", Boundary.NON_ATOMIC, programCommands::handleImport);
     register("analysis_run", new Command(Boundary.NON_ATOMIC, analysisCommands::handleRun, true));
-    atomic("list_programs", args -> programCommands.handleListPrograms());
-    nonAtomic("open_program", programCommands::handleOpenProgram);
+    register("list_programs", Boundary.ATOMIC, args -> programCommands.handleListPrograms());
+    register("open_program", Boundary.NON_ATOMIC, programCommands::handleOpenProgram);
     nonAtomic("program_close", args -> programCommands.handleProgramClose());
-    nonAtomic("program_save", args -> programCommands.handleProgramSave());
-    nonAtomic("program_delete", programCommands::handleProgramDelete);
+    register("program_save", Boundary.NON_ATOMIC, args -> programCommands.handleProgramSave());
+    register("program_delete", Boundary.NON_ATOMIC, programCommands::handleProgramDelete);
     nonAtomic("program_export", programExportCommands::handleProgramExport);
     // Find commands
     atomic("find_string", searchCommands::handleFindString);
@@ -239,12 +239,12 @@ final class CommandDispatcher {
     atomic(
         "type_import_c",
         args -> typeMutationPreview.execute(() -> typeImportCommands.handleTypeImportC(args)));
+    register("type_archive_list", Boundary.NONE, typeArchiveCommands::handleList);
+    register("type_gdt_candidates", Boundary.ATOMIC, typeArchiveCommands::handleCandidates);
+    register("type_import_gdt", Boundary.ATOMIC, typeArchiveCommands::handleImport);
     register(
-        "type_archive_list", new Command(Boundary.NONE, typeArchiveCommands::handleList, false));
-    atomic("type_gdt_candidates", typeArchiveCommands::handleCandidates);
-    atomic("type_import_gdt", typeArchiveCommands::handleImport);
-    nonAtomic(
         "type_export_gdt",
+        Boundary.NON_ATOMIC,
         args -> {
           // External publication must follow successful Program saving;
           // its files cannot be undone by a Program transaction.
@@ -294,10 +294,10 @@ final class CommandDispatcher {
     atomic("function_call_signature_get", functionCallSignatureCommands::handleGet);
     atomic("function_call_signature_set", functionCallSignatureCommands::handleSet);
     atomic("function_call_signature_clear", functionCallSignatureCommands::handleClear);
-    atomic("function_var_list", functionVariableCommands::handleFunctionVarList);
-    atomic("function_var_get", functionVariableCommands::handleFunctionVarGet);
-    atomic("function_var_set", functionVariableCommands::handleFunctionVarSet);
-    atomic("function_var_infer_struct", structureInferenceCommands::handleInfer);
+    register("function_var_list", Boundary.ATOMIC, functionVariableCommands::handleFunctionVarList);
+    register("function_var_get", Boundary.ATOMIC, functionVariableCommands::handleFunctionVarGet);
+    register("function_var_set", Boundary.ATOMIC, functionVariableCommands::handleFunctionVarSet);
+    register("function_var_infer_struct", Boundary.ATOMIC, structureInferenceCommands::handleInfer);
     atomic("listing_flow_get", listingFlowCommands::handleGet);
     atomic("listing_flow_set", listingFlowCommands::handleSet);
     atomic("listing_flow_clear", listingFlowCommands::handleClear);
@@ -333,11 +333,12 @@ final class CommandDispatcher {
     atomic("clear_range", listingCommands::handleClearRange);
     atomic("stats", args -> programCommands.handleStats());
     // Script commands
-    nonAtomic("script_run", scriptCommands::handleScriptRun);
-    atomic("script_list", args -> scriptCommands.handleScriptList());
+    register("script_run", Boundary.NON_ATOMIC, scriptCommands::handleScriptRun);
+    register("script_list", Boundary.ATOMIC, args -> scriptCommands.handleScriptList());
     // Batch
-    atomic(
+    register(
         "batch",
+        Boundary.ATOMIC,
         args -> errorResult("Batch operations are handled by the CLI, not via bridge script"));
     // Memory read
     atomic("read_memory", memoryCommands::handleReadMemory);
@@ -348,11 +349,21 @@ final class CommandDispatcher {
   }
 
   private void atomic(String name, Handler handler) {
-    register(name, new Command(Boundary.ATOMIC, handler, false));
+    register(name, Boundary.ATOMIC, requiringProgram(handler));
   }
 
   private void nonAtomic(String name, Handler handler) {
-    register(name, new Command(Boundary.NON_ATOMIC, handler, false));
+    register(name, Boundary.NON_ATOMIC, requiringProgram(handler));
+  }
+
+  private Handler requiringProgram(Handler handler) {
+    return args ->
+        session.program() == null ? errorResult("No program loaded") : handler.handle(args);
+  }
+
+  /** For handlers that also run without a Program, or report its absence in their own words. */
+  private void register(String name, Boundary boundary, Handler handler) {
+    register(name, new Command(boundary, handler, false));
   }
 
   private void register(String name, Command command) {

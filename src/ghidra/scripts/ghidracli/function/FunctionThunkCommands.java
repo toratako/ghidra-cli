@@ -1,7 +1,5 @@
 package ghidracli.function;
 
-import static ghidracli.protocol.JsonProtocol.errorResult;
-
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
@@ -21,14 +19,12 @@ public final class FunctionThunkCommands {
   }
 
   public JsonObject handleSet(JsonObject args) throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
     Function function = resolveFunction(args, "target");
     Function destination = resolveFunction(args, "thunk_target");
     return edit(function, destination);
   }
 
   public JsonObject handleClear(JsonObject args) throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
     return edit(resolveFunction(args, "target"), null);
   }
 

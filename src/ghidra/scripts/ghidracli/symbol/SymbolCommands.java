@@ -43,8 +43,6 @@ public final class SymbolCommands {
 
   public JsonObject handleSymbolList(JsonObject args)
       throws ghidra.util.exception.CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
-
     ListQuery query = new ListQuery(session, args);
 
     SymbolTable symbolTable = session.program().getSymbolTable();
@@ -89,8 +87,6 @@ public final class SymbolCommands {
   }
 
   private JsonObject lookupSymbols(JsonObject args, boolean nameOnly) throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String addressOrName = getArgString(args, "name");
     if (addressOrName == null || addressOrName.isEmpty()) {
       return errorResult("No symbol name or address provided");
@@ -156,8 +152,6 @@ public final class SymbolCommands {
   }
 
   public JsonObject handleSymbolCreateLabel(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String addressStr = getArgString(args, "address");
     String name = getArgString(args, "name");
     if (addressStr == null || name == null) {
@@ -260,7 +254,6 @@ public final class SymbolCommands {
   }
 
   public JsonObject handleSetNamespace(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       Symbol symbol = resolveLocalTarget(args, false);
       String path = getArgString(args, "namespace");
@@ -342,7 +335,6 @@ public final class SymbolCommands {
   }
 
   public JsonObject handleSetPrimary(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       Symbol symbol = resolveLocalTarget(args, true);
       SymbolTable table = session.program().getSymbolTable();
@@ -371,8 +363,6 @@ public final class SymbolCommands {
   }
 
   public JsonObject handleSymbolDelete(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String name = getArgString(args, "name");
     if (name == null) return errorResult("Symbol name required");
     try {
@@ -458,8 +448,6 @@ public final class SymbolCommands {
   }
 
   public JsonObject handleSymbolRename(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String oldName = getArgString(args, "old_name");
     String newName = getArgString(args, "new_name");
     if (oldName == null || newName == null) {
@@ -507,10 +495,6 @@ public final class SymbolCommands {
   }
 
   public JsonObject handleSymbolExternals(JsonObject args) throws CancelledException {
-    if (session.program() == null) {
-      return errorResult("No program loaded");
-    }
-
     int limit = getNonnegativeIntArg(args, "limit", 0);
     JsonArray imports = new JsonArray();
     SymbolTable symbolTable = session.program().getSymbolTable();
@@ -540,10 +524,6 @@ public final class SymbolCommands {
   }
 
   public JsonObject handleSymbolEntryPoints(JsonObject args) throws CancelledException {
-    if (session.program() == null) {
-      return errorResult("No program loaded");
-    }
-
     int limit = getNonnegativeIntArg(args, "limit", 0);
     JsonArray exports = new JsonArray();
     SymbolTable symbolTable = session.program().getSymbolTable();

@@ -1,6 +1,5 @@
 package ghidracli.function;
 
-import static ghidracli.protocol.JsonProtocol.errorResult;
 import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 
@@ -52,7 +51,6 @@ public final class FunctionCallSignatureCommands {
   }
 
   public JsonObject handleGet(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       Site site = resolveSite(args);
       Saved saved = findSaved(site);
@@ -70,7 +68,6 @@ public final class FunctionCallSignatureCommands {
   }
 
   public JsonObject handleSet(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       Site site = resolveSite(args);
       if (!site.caller().getBody().contains(site.address())) {
@@ -147,7 +144,6 @@ public final class FunctionCallSignatureCommands {
   }
 
   public JsonObject handleClear(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       Site site = resolveSite(args);
       Saved previous = findSaved(site);

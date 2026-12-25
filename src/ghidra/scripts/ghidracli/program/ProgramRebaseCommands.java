@@ -1,7 +1,5 @@
 package ghidracli.program;
 
-import static ghidracli.protocol.JsonProtocol.errorResult;
-
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -30,7 +28,6 @@ public final class ProgramRebaseCommands {
 
   public JsonObject handleRebase(JsonObject args) throws Exception {
     Program program = session.program();
-    if (program == null) return errorResult("No program loaded");
     JsonElement value = args == null ? null : args.get("base");
     if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
       throw new IllegalArgumentException("base must be an explicit address string");

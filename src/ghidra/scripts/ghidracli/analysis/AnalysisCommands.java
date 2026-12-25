@@ -95,7 +95,6 @@ public final class AnalysisCommands {
   }
 
   public JsonObject handleOptionList(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     Options options = session.program().getOptions(Program.ANALYSIS_PROPERTIES);
     var names = new ArrayList<>(options.getOptionNames());
     Collections.sort(names);
@@ -111,13 +110,11 @@ public final class AnalysisCommands {
   }
 
   public JsonObject handleOptionGet(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     Options options = session.program().getOptions(Program.ANALYSIS_PROPERTIES);
     return describe(options, requireName(options, args));
   }
 
   public JsonObject handleOptionSet(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     Options options = session.program().getOptions(Program.ANALYSIS_PROPERTIES);
     String name = requireName(options, args);
     String text = requireString(args, "value");

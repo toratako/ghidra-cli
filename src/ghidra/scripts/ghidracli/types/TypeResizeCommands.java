@@ -47,7 +47,6 @@ public final class TypeResizeCommands {
   }
 
   public JsonObject handleResize(JsonObject args) throws Exception {
-    if (session.program() == null) return JsonProtocol.errorResult("No program loaded");
     String name = JsonProtocol.getArgString(args, "type_name");
     if (name == null || name.isBlank()) throw new IllegalArgumentException("Type name required");
     if (!args.has("size") || args.get("size").isJsonNull())

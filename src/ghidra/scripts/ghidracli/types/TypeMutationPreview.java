@@ -22,7 +22,6 @@ public final class TypeMutationPreview {
 
   /** The operation must resolve its native objects afresh on every invocation. */
   public JsonObject execute(Callable<JsonObject> operation) throws Exception {
-    if (session.program() == null) return operation.call();
     List<ThunkEdge> edges = captureEdges();
     if (!edges.isEmpty()) {
       JsonObject checked =

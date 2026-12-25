@@ -25,7 +25,6 @@ public final class TypeUsesCommands {
   }
 
   public JsonObject handleUses(JsonObject args) throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
     String name = getArgString(args, "type_name");
     if (name == null || name.isBlank()) throw new IllegalArgumentException("Type name required");
     String kind = getArgString(args, "kind");

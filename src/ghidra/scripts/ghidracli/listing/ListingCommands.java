@@ -51,8 +51,6 @@ public final class ListingCommands {
   }
 
   public JsonObject handleDefineData(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String addressStr = getArgString(args, "address");
     String typeName = getArgString(args, "type_name");
     boolean force = getArgBool(args, "force", false);
@@ -225,10 +223,6 @@ public final class ListingCommands {
 
   public JsonObject handleListStrings(JsonObject args)
       throws ghidra.util.exception.CancelledException {
-    if (session.program() == null) {
-      return errorResult("No program loaded");
-    }
-
     JsonArray strings = stringQueries.list(args, null);
 
     JsonObject result = new JsonObject();
@@ -238,8 +232,6 @@ public final class ListingCommands {
   }
 
   public JsonObject handleDisasm(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String addressStr = getArgString(args, "address");
 
     if (addressStr == null || addressStr.isEmpty()) {
@@ -279,7 +271,6 @@ public final class ListingCommands {
   }
 
   public JsonObject handleDisasmRange(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     String start = getArgString(args, "start");
     String end = getArgString(args, "end");
     if (start == null || end == null) return errorResult("Start and end addresses required");
@@ -289,8 +280,6 @@ public final class ListingCommands {
 
   /** Define code without returning instruction rows; disasm owns reading. */
   public JsonObject handleDefineCode(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String addressStr = getArgString(args, "target");
     if (addressStr == null || addressStr.isEmpty()) {
       return errorResult("Target required");
@@ -415,8 +404,6 @@ public final class ListingCommands {
    * the same call.
    */
   public JsonObject handleClearRange(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String startStr = getArgString(args, "start");
     String endStr = getArgString(args, "end");
     String disasmAtStr = getArgString(args, "disasm_at");

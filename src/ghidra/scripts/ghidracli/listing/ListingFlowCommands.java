@@ -1,7 +1,5 @@
 package ghidracli.listing;
 
-import static ghidracli.protocol.JsonProtocol.errorResult;
-
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -34,13 +32,11 @@ public final class ListingFlowCommands {
   }
 
   public JsonObject handleGet(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     session.monitor().checkCancelled();
     return describe(requireInstruction(requireString(args, "address")));
   }
 
   public JsonObject handleSet(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     Instruction instruction = requireInstruction(requireString(args, "address"));
     FlowOverride override = has(args, "override") ? requireOverride(args) : null;
     boolean suppress = booleanArg(args, "no_fallthrough");
@@ -86,7 +82,6 @@ public final class ListingFlowCommands {
   }
 
   public JsonObject handleClear(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     Instruction instruction = requireInstruction(requireString(args, "address"));
     boolean override = booleanArg(args, "override");
     boolean fallthrough = booleanArg(args, "fallthrough");

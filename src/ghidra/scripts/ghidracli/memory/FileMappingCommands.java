@@ -1,7 +1,5 @@
 package ghidracli.memory;
 
-import static ghidracli.protocol.JsonProtocol.errorResult;
-
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import ghidra.program.model.address.Address;
@@ -18,7 +16,6 @@ public final class FileMappingCommands {
   }
 
   public JsonObject handleFileMappings(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     Long fileOffset = null;
     if (args.has("file_offset")) {
       String text = requireString(args, "file_offset");

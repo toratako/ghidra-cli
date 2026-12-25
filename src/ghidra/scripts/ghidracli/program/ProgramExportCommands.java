@@ -88,10 +88,6 @@ public final class ProgramExportCommands {
   }
 
   public JsonObject handleProgramExport(JsonObject args) {
-    if (session.program() == null) {
-      return errorResult("No program loaded");
-    }
-
     String requestedFormat = getArgString(args, "format");
     if (requestedFormat == null || requestedFormat.isEmpty()) {
       return errorResult("Export format required");

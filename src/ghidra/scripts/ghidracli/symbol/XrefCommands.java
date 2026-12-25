@@ -130,7 +130,6 @@ public final class XrefCommands {
   }
 
   private Target mutationTarget(JsonObject args) {
-    if (session.program() == null) throw new IllegalArgumentException("No program loaded");
     Address from = memoryAddress(args, "from");
     Address to = memoryAddress(args, "to");
     int operand = operandIndex(args);
@@ -310,10 +309,6 @@ public final class XrefCommands {
   }
 
   public JsonObject handleXrefsTo(JsonObject args) throws ghidra.util.exception.CancelledException {
-    if (session.program() == null) {
-      return errorResult("No program loaded");
-    }
-
     String addrStr = getArgString(args, "address");
     if (addrStr == null || addrStr.isEmpty()) {
       return errorResult("No address provided");
@@ -342,8 +337,6 @@ public final class XrefCommands {
 
   public JsonObject handleXrefsFrom(JsonObject args)
       throws ghidra.util.exception.CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String target = getArgString(args, "address");
     if (target == null || target.isEmpty()) return errorResult("No address provided");
 

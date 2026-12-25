@@ -1,7 +1,5 @@
 package ghidracli.analysis;
 
-import static ghidracli.protocol.JsonProtocol.errorResult;
-
 import com.google.gson.JsonObject;
 import ghidracli.query.AddressResolver;
 import ghidracli.session.ProgramSession;
@@ -17,7 +15,6 @@ public final class VtableCommands {
   }
 
   public JsonObject handleRead(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     return reader.read(args).json();
   }
 }

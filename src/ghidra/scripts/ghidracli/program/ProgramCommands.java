@@ -38,10 +38,6 @@ public final class ProgramCommands {
   }
 
   public JsonObject handleProgramInfo() {
-    if (session.program() == null) {
-      return errorResult("No program loaded");
-    }
-
     JsonObject result = new JsonObject();
     result.addProperty("name", session.programName());
     result.addProperty("path", session.programPath());
@@ -71,8 +67,6 @@ public final class ProgramCommands {
   }
 
   public JsonObject handleListCallingConventions() throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
-
     var compilerSpec = session.program().getCompilerSpec();
     var defaultConvention = compilerSpec.getDefaultCallingConvention();
     JsonArray conventions = new JsonArray();
@@ -93,7 +87,6 @@ public final class ProgramCommands {
   }
 
   public JsonObject handleListRegisters() throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     JsonArray registers =
         ghidracli.function.VariableStorageCodec.registers(session.program(), session.monitor());
     JsonObject result = new JsonObject();
@@ -103,8 +96,6 @@ public final class ProgramCommands {
   }
 
   public JsonObject handleListRelocations() throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
-
     JsonArray relocations = new JsonArray();
     Iterator<Relocation> iterator = session.program().getRelocationTable().getRelocations();
     while (iterator.hasNext()) {
@@ -267,10 +258,6 @@ public final class ProgramCommands {
   }
 
   public JsonObject handleProgramClose() throws Exception {
-    if (session.program() == null) {
-      return errorResult("No program loaded");
-    }
-
     String programName = session.programName();
 
     session.closeProgram();
@@ -315,8 +302,6 @@ public final class ProgramCommands {
   }
 
   public JsonObject handleStats() throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
-
     try {
       session.monitor().checkCancelled();
       FunctionManager fm = session.program().getFunctionManager();

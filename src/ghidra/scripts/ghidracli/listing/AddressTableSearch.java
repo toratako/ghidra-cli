@@ -38,7 +38,6 @@ public final class AddressTableSearch {
 
   public JsonObject handleFindAddressTables(JsonObject args) throws Exception {
     Program program = session.program();
-    if (program == null) return errorResult("No program loaded");
     int pointerSize = program.getDefaultPointerSize();
     // The native implementation reads only int/long values correctly for
     // ordinary byte-addressed pointers. Its special padded 24-bit handling

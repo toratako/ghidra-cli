@@ -46,7 +46,6 @@ public final class DataCommands {
   }
 
   public JsonObject handleList(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     long limit = ListQuery.pageArgument(args, "limit");
     JsonArray items = new JsonArray();
     var data = session.program().getListing().getDefinedData(true);
@@ -79,7 +78,6 @@ public final class DataCommands {
   }
 
   public JsonObject handleRead(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     String target = getArgString(args, "target");
     if (target == null || target.isBlank()) return errorResult("Data target required");
     int maxDepth = getNonnegativeIntArg(args, "max_depth", 2);

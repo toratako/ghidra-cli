@@ -23,9 +23,7 @@ public final class AddressResolver {
   }
 
   public Address parseAddress(String addrStr) {
-    return session.program() == null
-        ? null
-        : AddressCodec.parse(session.program().getAddressFactory(), addrStr);
+    return AddressCodec.parse(session.program().getAddressFactory(), addrStr);
   }
 
   public LinkedHashSet<Address> namedAddresses(String target) {
@@ -79,7 +77,7 @@ public final class AddressResolver {
   }
 
   public Address resolveAddress(String target) {
-    if (session.program() == null || target == null || target.trim().isEmpty()) return null;
+    if (target == null || target.trim().isEmpty()) return null;
     Address explicit = parseAddress(target);
     if (explicit != null) return explicit;
     LinkedHashSet<Address> candidates = namedAddresses(target.trim());
@@ -126,7 +124,7 @@ public final class AddressResolver {
    */
   public LinkedHashSet<Address> resolveXrefTargets(String target) {
     LinkedHashSet<Address> targets = new LinkedHashSet<>();
-    if (session.program() == null || target == null || target.trim().isEmpty()) {
+    if (target == null || target.trim().isEmpty()) {
       return targets;
     }
 

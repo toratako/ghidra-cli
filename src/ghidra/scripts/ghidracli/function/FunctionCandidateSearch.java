@@ -1,6 +1,5 @@
 package ghidracli.function;
 
-import static ghidracli.protocol.JsonProtocol.errorResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 
 import com.google.gson.JsonArray;
@@ -37,7 +36,6 @@ public final class FunctionCandidateSearch {
 
   public JsonObject handleFindFunctionCandidates(JsonObject args) throws Exception {
     Program program = session.program();
-    if (program == null) return errorResult("No program loaded");
     AddressSet scope =
         new AddressSet(
                 resolver.instructionRange(getArgString(args, "start"), getArgString(args, "end")))

@@ -22,8 +22,6 @@ public final class BookmarkCommands {
   }
 
   public JsonObject handleList() throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
-
     JsonArray bookmarks = new JsonArray();
     Iterator<Bookmark> iterator = session.program().getBookmarkManager().getBookmarksIterator();
     while (iterator.hasNext()) {
@@ -34,8 +32,6 @@ public final class BookmarkCommands {
   }
 
   public JsonObject handleGet(JsonObject args) throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String addressText = getArgString(args, "address");
     if (addressText == null) return errorResult("Address required");
     Address address = AnnotationAddresses.parse(session.program().getAddressFactory(), addressText);
@@ -50,8 +46,6 @@ public final class BookmarkCommands {
   }
 
   public JsonObject handleSet(JsonObject args) throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String addressText = getArgString(args, "address");
     String type = getArgString(args, "type");
     String category = getArgString(args, "category");
@@ -74,8 +68,6 @@ public final class BookmarkCommands {
   }
 
   public JsonObject handleDelete(JsonObject args) throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String addressText = getArgString(args, "address");
     String type = getArgString(args, "type");
     String category = getArgString(args, "category");

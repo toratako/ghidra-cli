@@ -1,6 +1,5 @@
 package ghidracli.symbol;
 
-import static ghidracli.protocol.JsonProtocol.errorResult;
 import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 
@@ -42,7 +41,6 @@ public final class NamespaceCommands {
   }
 
   public JsonObject handleList(JsonObject args) throws ghidra.util.exception.CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
     List<Namespace> found = namespaces.all();
     found.sort(Comparator.comparing(namespace -> namespace.getName(true)));
     JsonArray rows = new JsonArray();
@@ -54,7 +52,6 @@ public final class NamespaceCommands {
   }
 
   public JsonObject handleGet(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       return NamespaceSupport.toJson(namespaces.resolve(getArgString(args, "path")));
     } catch (Exception e) {
@@ -63,7 +60,6 @@ public final class NamespaceCommands {
   }
 
   public JsonObject handleCreate(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       String name = getArgString(args, "name");
       NamespaceSupport.validateName(name);
@@ -111,7 +107,6 @@ public final class NamespaceCommands {
   }
 
   private JsonObject relocate(JsonObject args, boolean move) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       Namespace target = namespaces.resolveSnapshot(args, "target");
       Namespace parent = target.getParentNamespace();
@@ -184,7 +179,6 @@ public final class NamespaceCommands {
   }
 
   public JsonObject handleDelete(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       Namespace target = namespaces.resolveSnapshot(args, "target");
       boolean recursive = JsonProtocol.getArgBool(args, "recursive", false);

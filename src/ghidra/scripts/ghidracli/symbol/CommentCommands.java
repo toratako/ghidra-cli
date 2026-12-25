@@ -50,8 +50,6 @@ public final class CommentCommands {
 
   public JsonObject handleCommentList(JsonObject args)
       throws ghidra.util.exception.CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
-
     ListQuery query = new ListQuery(session, args);
 
     Listing listing = session.program().getListing();
@@ -102,8 +100,6 @@ public final class CommentCommands {
   }
 
   public JsonObject handleCommentGet(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String addressStr = getArgString(args, "address");
     if (addressStr == null) return errorResult("Address required");
 
@@ -134,8 +130,6 @@ public final class CommentCommands {
   }
 
   public JsonObject handleCommentSet(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String addressStr = getArgString(args, "address");
     String text = getArgString(args, "text");
     String commentTypeStr = getArgString(args, "comment_type");
@@ -163,8 +157,6 @@ public final class CommentCommands {
   }
 
   public JsonObject handleCommentDelete(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String addressStr = getArgString(args, "address");
     String commentTypeStr = getArgString(args, "comment_type");
     boolean all = getArgBool(args, "all", false);

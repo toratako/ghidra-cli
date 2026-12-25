@@ -1,6 +1,5 @@
 package ghidracli.types;
 
-import static ghidracli.protocol.JsonProtocol.errorResult;
 import static ghidracli.protocol.JsonProtocol.failureResult;
 import static ghidracli.protocol.JsonProtocol.getArgString;
 
@@ -34,7 +33,6 @@ public final class TypeDefinitionCommands {
   }
 
   public JsonObject handleClone(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       DataType source = editableType(getArgString(args, "type_name"));
       String name = getArgString(args, "new_name");
@@ -82,7 +80,6 @@ public final class TypeDefinitionCommands {
   }
 
   public JsonObject handleSetDescription(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       DataType type = editableType(getArgString(args, "type_name"));
       if (!(type instanceof Composite) && !(type instanceof ghidra.program.model.data.Enum))
@@ -111,7 +108,6 @@ public final class TypeDefinitionCommands {
   }
 
   public JsonObject handleMove(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       DataType type = editableType(getArgString(args, "type_name"));
       CategoryPath destination = categoryPath(getArgString(args, "category"));
@@ -134,7 +130,6 @@ public final class TypeDefinitionCommands {
   }
 
   public JsonObject handleCategoryList(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       CategoryPath path = categoryPath(getArgString(args, "path"));
       Category category = requireCategory(session.program().getDataTypeManager(), path);
@@ -160,7 +155,6 @@ public final class TypeDefinitionCommands {
   }
 
   public JsonObject handleCategoryCreate(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       CategoryPath path = categoryPath(getArgString(args, "path"));
       DataTypeManager dtm = session.program().getDataTypeManager();
@@ -173,7 +167,6 @@ public final class TypeDefinitionCommands {
   }
 
   public JsonObject handleCategoryDelete(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       CategoryPath path = categoryPath(getArgString(args, "path"));
       if (path.isRoot()) throw new IllegalArgumentException("Root category cannot be deleted");

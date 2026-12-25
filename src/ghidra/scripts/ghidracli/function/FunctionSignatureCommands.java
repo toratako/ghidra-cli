@@ -29,7 +29,6 @@ public final class FunctionSignatureCommands {
   }
 
   public JsonObject handleFunctionSetSignature(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String target = getArgString(args, "target");
     String sigStr = getArgString(args, "signature");
     if (target == null || sigStr == null) return errorResult("target and signature required");
@@ -99,7 +98,6 @@ public final class FunctionSignatureCommands {
   }
 
   public JsonObject handleFunctionSetStorage(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     try {
       String target = VariableStorageCodec.text(args, "target");
       Function function = functionQueries.findFunctionByNameOrAddress(target);
@@ -115,7 +113,6 @@ public final class FunctionSignatureCommands {
   }
 
   public JsonObject handleFunctionSetReturnType(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String target = getArgString(args, "target");
     String returnTypeName = getArgString(args, "return_type");
     if (target == null || returnTypeName == null)
@@ -143,7 +140,6 @@ public final class FunctionSignatureCommands {
   }
 
   public JsonObject handleFunctionSetCallingConvention(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String target = getArgString(args, "target");
     String convention = getArgString(args, "convention");
     if (target == null || convention == null) return errorResult("target and convention required");
@@ -166,7 +162,6 @@ public final class FunctionSignatureCommands {
   }
 
   public JsonObject handleFunctionSetNoReturn(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String target = getArgString(args, "target");
     boolean value = getArgBool(args, "value", true);
     if (target == null || target.isEmpty()) return errorResult("target required");
@@ -186,7 +181,6 @@ public final class FunctionSignatureCommands {
   }
 
   public JsonObject handleFunctionSetStackPurge(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String target = getArgString(args, "target");
     if (target == null || target.isBlank()) return errorResult("target required");
 

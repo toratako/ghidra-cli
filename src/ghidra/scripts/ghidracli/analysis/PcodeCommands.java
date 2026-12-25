@@ -36,8 +36,6 @@ public final class PcodeCommands {
   }
 
   public JsonObject handlePcodeAt(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String addrStr = getArgString(args, "address");
     if (addrStr == null || addrStr.isEmpty()) return errorResult("address required");
 
@@ -65,8 +63,6 @@ public final class PcodeCommands {
   }
 
   public JsonObject handlePcodeFunction(JsonObject args) throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String target = getArgString(args, "function");
     boolean highPcode = args.has("high") && args.get("high").getAsBoolean();
     if (target == null || target.isEmpty()) return errorResult("function name or address required");

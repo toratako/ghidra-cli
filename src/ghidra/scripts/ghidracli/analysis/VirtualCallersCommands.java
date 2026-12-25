@@ -1,7 +1,5 @@
 package ghidracli.analysis;
 
-import static ghidracli.protocol.JsonProtocol.errorResult;
-
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -31,7 +29,6 @@ public final class VirtualCallersCommands {
   }
 
   public JsonObject handle(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     session.monitor().checkCancelled();
     String selector = required(args, "function");
     Function target = functions.findFunctionByNameOrAddress(selector);

@@ -27,7 +27,6 @@ public final class FunctionBodyCommands {
   }
 
   public JsonObject handleSet(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     String target = string(args, "target");
     Function function = functionQueries.findFunctionByNameOrAddress(target);
     if (function == null) return errorResult(functionQueries.buildFunctionTargetHint(target));

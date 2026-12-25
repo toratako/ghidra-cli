@@ -32,7 +32,6 @@ public final class GraphCommands {
   }
 
   public JsonObject handleGraphCalls(JsonObject args) throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
     int limit = getNonnegativeIntArg(args, "limit", 0);
     JsonArray nodes = new JsonArray();
     JsonArray edges = new JsonArray();
@@ -73,7 +72,6 @@ public final class GraphCommands {
   }
 
   private JsonObject traverse(JsonObject args, boolean incoming) throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
     String target = getArgString(args, "function");
     if (target == null || target.isBlank()) return errorResult("Call target required");
     int depth = getNonnegativeIntArg(args, "depth", 1);

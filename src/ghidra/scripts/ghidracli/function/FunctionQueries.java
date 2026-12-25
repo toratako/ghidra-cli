@@ -262,7 +262,7 @@ public final class FunctionQueries {
   }
 
   public String buildFunctionTargetHint(String target) {
-    if (session.program() == null || target == null || target.isEmpty()) {
+    if (target == null || target.isEmpty()) {
       return "Function not found";
     }
 
@@ -311,7 +311,7 @@ public final class FunctionQueries {
   }
 
   public Function findFunctionByNameOrAddress(String nameOrAddr) {
-    if (session.program() == null || nameOrAddr == null || nameOrAddr.isEmpty()) {
+    if (nameOrAddr == null || nameOrAddr.isEmpty()) {
       return null;
     }
 

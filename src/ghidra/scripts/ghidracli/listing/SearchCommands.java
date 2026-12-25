@@ -55,12 +55,10 @@ public final class SearchCommands {
   }
 
   public JsonObject handleFindConstant(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     return ConstantSearch.find(session, addressResolver, args);
   }
 
   public JsonObject handleFindInstruction(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     String pattern = getArgString(args, "pattern");
     if (pattern == null || pattern.isEmpty()) return errorResult("Non-empty pattern required");
     boolean caseSensitive = getArgBool(args, "case_sensitive", false);
@@ -93,8 +91,6 @@ public final class SearchCommands {
   }
 
   public JsonObject handleFindString(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String pattern = getArgString(args, "pattern");
     try {
       JsonArray results = stringQueries.list(args, pattern);
@@ -109,7 +105,6 @@ public final class SearchCommands {
   }
 
   public JsonObject handleFindText(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String text = getArgString(args, "text");
     if (text == null || text.isEmpty()) return errorResult("Non-empty text required");
     String encoding = getArgString(args, "encoding");
@@ -140,8 +135,6 @@ public final class SearchCommands {
   }
 
   public JsonObject handleStringRefs(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String pattern = getArgString(args, "pattern");
     if (pattern == null || pattern.isEmpty()) return errorResult("String pattern required");
     String needle = pattern.toLowerCase(Locale.ROOT);
@@ -197,8 +190,6 @@ public final class SearchCommands {
   }
 
   public JsonObject handleFindBytes(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String hexPattern = getArgString(args, "hex");
     if (hexPattern == null || hexPattern.isEmpty()) {
       return errorResult("No hex pattern provided");
@@ -213,7 +204,6 @@ public final class SearchCommands {
   }
 
   public JsonObject handleFindBytesRegex(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String pattern = getArgString(args, "pattern");
     if (pattern == null || pattern.isEmpty()) return errorResult("Non-empty byte regex required");
 

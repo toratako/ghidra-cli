@@ -32,7 +32,6 @@ public final class TagCommands {
   }
 
   public JsonObject handleTagList(JsonObject args) throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
     int limit = getNonnegativeIntArg(args, "limit", 0);
     String funcTarget = getArgString(args, "function");
     FunctionTagManager tm = session.program().getFunctionManager().getFunctionTagManager();
@@ -63,7 +62,6 @@ public final class TagCommands {
   }
 
   public JsonObject handleTagGet(JsonObject args) throws CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
     String name = getArgString(args, "name");
     if (name == null || name.isEmpty()) return errorResult("Tag name required");
 
@@ -76,7 +74,6 @@ public final class TagCommands {
   }
 
   public JsonObject handleTagCreate(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String name = getArgString(args, "name");
     String comment = getArgString(args, "comment");
     if (name == null) return errorResult("Tag name required");
@@ -110,7 +107,6 @@ public final class TagCommands {
   }
 
   public JsonObject handleTagDelete(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String name = getArgString(args, "name");
     if (name == null || name.isEmpty()) return errorResult("Tag name required");
 
@@ -137,7 +133,6 @@ public final class TagCommands {
   }
 
   public JsonObject handleTagRename(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String name = getArgString(args, "name");
     String newName = getArgString(args, "new_name");
     if (name == null || newName == null || name.isEmpty())
@@ -168,7 +163,6 @@ public final class TagCommands {
   }
 
   public JsonObject handleTagSetComment(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String name = getArgString(args, "name");
     String comment = getArgString(args, "comment");
     if (name == null || name.isEmpty()) return errorResult("Tag name required");
@@ -191,7 +185,6 @@ public final class TagCommands {
   }
 
   public JsonObject handleTagAttach(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String target = getArgString(args, "function");
     String[] rawTags = getArgStringArray(args, "tags");
     if (target == null || rawTags.length == 0) return errorResult("function and tags are required");
@@ -237,7 +230,6 @@ public final class TagCommands {
   }
 
   public JsonObject handleTagDetach(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
     String target = getArgString(args, "function");
     String[] rawTags = getArgStringArray(args, "tags");
     boolean all = getArgBool(args, "all", false);

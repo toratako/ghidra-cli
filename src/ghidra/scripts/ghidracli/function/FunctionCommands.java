@@ -47,7 +47,6 @@ public final class FunctionCommands {
   }
 
   public JsonObject handleFunctionDisasm(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     String target = getArgString(args, "target");
     if (target == null || target.isEmpty()) return errorResult("Function target required");
     Function function = functionQueries.findFunctionByNameOrAddress(target);
@@ -57,10 +56,6 @@ public final class FunctionCommands {
 
   public JsonObject handleListFunctions(JsonObject args)
       throws ghidra.util.exception.CancelledException {
-    if (session.program() == null) {
-      return errorResult("No program loaded");
-    }
-
     ListQuery query = new ListQuery(session, args);
     String[] tagFilterNames = getArgStringArray(args, "tags");
     boolean untagged = getArgBool(args, "untagged", false);
@@ -110,8 +105,6 @@ public final class FunctionCommands {
 
   public JsonObject handleGetFunction(JsonObject args)
       throws ghidra.util.exception.CancelledException {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String target = getArgString(args, "address");
     if (target == null || target.isEmpty()) {
       return errorResult("Function target required");
@@ -132,8 +125,6 @@ public final class FunctionCommands {
   }
 
   public JsonObject handleRenameFunction(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String oldTarget = getArgString(args, "old_name");
     String newName = getArgString(args, "new_name");
     String addressArg = getArgString(args, "address");
@@ -190,8 +181,6 @@ public final class FunctionCommands {
   }
 
   public JsonObject handleCreateFunction(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String target = getArgString(args, "address");
     String requestedName = getArgString(args, "name");
     if (requestedName != null && requestedName.isEmpty()) requestedName = null;
@@ -393,8 +382,6 @@ public final class FunctionCommands {
   }
 
   public JsonObject handleDeleteFunction(JsonObject args) {
-    if (session.program() == null) return errorResult("No program loaded");
-
     String target = getArgString(args, "address");
     if (target == null || target.isEmpty()) {
       return errorResult("Function target required");

@@ -1,6 +1,5 @@
 package ghidracli.memory;
 
-import static ghidracli.protocol.JsonProtocol.errorResult;
 import static ghidracli.protocol.JsonProtocol.getNonnegativeLongArg;
 
 import com.google.gson.JsonElement;
@@ -25,7 +24,6 @@ public final class MemoryBlockCommands {
   }
 
   public JsonObject handleCreate(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     String name = blockName(args);
     Address start = address(args, "start");
     long size = integer(args, "size", 1, Memory.MAX_BLOCK_SIZE);
@@ -92,7 +90,6 @@ public final class MemoryBlockCommands {
   }
 
   public JsonObject handleSet(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     MemoryBlock block = selectedBlock(args);
     if (!args.has("name") && !args.has("permissions") && !args.has("volatile")) {
       throw new IllegalArgumentException("Set requires name, permissions, or volatile");
@@ -133,7 +130,6 @@ public final class MemoryBlockCommands {
   }
 
   public JsonObject handleMove(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     MemoryBlock block = selectedBlock(args);
     Address start = address(args, "start");
     if (!start.getAddressSpace().equals(block.getStart().getAddressSpace())) {
@@ -159,7 +155,6 @@ public final class MemoryBlockCommands {
   }
 
   public JsonObject handleDelete(JsonObject args) throws Exception {
-    if (session.program() == null) return errorResult("No program loaded");
     MemoryBlock block = selectedBlock(args);
     JsonObject before = MemoryBlockInfo.describe(block);
     Address start = block.getStart();
