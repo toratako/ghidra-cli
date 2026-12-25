@@ -165,7 +165,8 @@ fn format_error(error: &anyhow::Error, output: app::Output, verbose: u8) -> (i32
         let mut text = format!("{prefix}: {message}");
         if facts.rolled_back {
             text.push_str("\nChanges from this command were rolled back.");
-        } else if facts.partial_changes_saved {
+        }
+        if facts.partial_changes_saved {
             text.push_str("\nPartial changes were saved; inspect the program before retrying.");
         }
         if verbose >= 2 {
@@ -255,6 +256,12 @@ mod tests {
     fn human_errors_explain_edit_outcomes_without_verbose_details() {
         let output = app::Output::diagnostic(false, false, false);
         for (detail, expected) in [
+            // Selecting another program saved earlier edits before this request rolled back.
+            (
+                json!({"rolled_back": true, "partial_changes_saved": true}),
+                "Changes from this command were rolled back.\n\
+                 Partial changes were saved; inspect the program before retrying.",
+            ),
             (
                 json!({"rolled_back": true}),
                 "Changes from this command were rolled back.",

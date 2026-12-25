@@ -11,6 +11,9 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of describing a running bridge as stopped.
 - Let a concurrent start wait for the whole launch budget, so it reuses the
   bridge instead of failing when the first launch takes more than a minute.
+- Show both notices in human-readable errors when a command's own changes were
+  rolled back but earlier pending changes were saved while selecting its target.
+  Only the rollback was reported.
 
 ## [0.11.0] - 2026-12-24
 
