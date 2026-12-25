@@ -6,6 +6,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::ipc::protocol::Selected;
 use anyhow::Result;
 use serde_json::json;
 
@@ -21,18 +22,18 @@ pub use memory::MemoryBlockCreateRequest;
 
 /// Selection observed in an executed program response, including a closed program.
 #[derive(Clone, Default)]
-pub(crate) struct ProgramSelection(Arc<Mutex<Option<Option<String>>>>);
+pub(crate) struct ProgramSelection(Arc<Mutex<Option<Selected>>>);
 
 impl ProgramSelection {
-    pub(crate) fn observed(&self) -> Option<Option<String>> {
+    pub(crate) fn observed(&self) -> Option<Selected> {
         self.0
             .lock()
             .expect("program selection lock poisoned")
             .clone()
     }
 
-    fn record(&self, program: Option<String>) {
-        *self.0.lock().expect("program selection lock poisoned") = Some(program);
+    fn record(&self, selected: Selected) {
+        *self.0.lock().expect("program selection lock poisoned") = Some(selected);
     }
 }
 

@@ -3,8 +3,9 @@
 All CLI-to-bridge command traffic uses `BridgeClient` in [client.rs](client.rs).
 Typed adapters construct arguments; unsupported adapters can use
 `send_command(command, args)` directly. [protocol.rs](protocol.rs) defines the
-wire structs; [client/transport.rs](client/transport.rs) owns request identity,
-response validation, and unknown-outcome errors, with contract tests in
+wire structs, reply types and errors; [client/transport.rs](client/transport.rs)
+owns request identity (which commands are controls), response validation, and
+the boundary of unknown outcomes, with contract tests in
 [client/transport/tests.rs](client/transport/tests.rs).
 [client/transport/connection.rs](client/transport/connection.rs) owns the socket,
 pre-send connection retries, timeout setup, and newline framing. Raw TCP elsewhere

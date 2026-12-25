@@ -9,6 +9,7 @@ use crate::cli::{self, Cli, Commands};
 use crate::config::Config;
 use crate::ghidra::bridge::{self, BridgeStartMode};
 use crate::ipc::client::ProgramSelection;
+use crate::ipc::protocol::Selected;
 use crate::query::FetchParams;
 use std::collections::HashMap;
 use std::path::Path;
@@ -68,10 +69,10 @@ impl BridgeExecution {
             let observed_key = bridge::project_hash(&project_path)?;
             self.programs.remove(&project_key);
             match observed {
-                Some(program) => {
+                Selected::Open(program) => {
                     self.programs.insert(observed_key, program);
                 }
-                None => {
+                Selected::Closed => {
                     self.programs.remove(&observed_key);
                 }
             }

@@ -5,7 +5,7 @@ mod connection;
 use super::BridgeClient;
 use crate::ipc::protocol::{
     BridgeCommandError, BridgeJob, BridgeOutcomeUnknownError, BridgeRequest, BridgeResponse,
-    BridgeTimeoutError,
+    BridgeTimeoutError, Reply, Selected,
 };
 use crate::timeout;
 use anyhow::Result;
@@ -13,6 +13,66 @@ use connection::Connection;
 use serde_json::json;
 use std::time::{Duration, Instant};
 use tracing::debug;
+
+/// Controls are answered from bridge snapshots. Every other command queues for
+/// Ghidra's program thread under a client-generated job ID.
+enum Request {
+    Control,
+    Program { job_id: String },
+}
+
+impl Request {
+    fn new(command: &str) -> Self {
+        match command {
+            "ping" | "status" | "bridge_info" | "job_status" | "job_cancel" | "job_result"
+            | "shutdown_wait" => Self::Control,
+            _ => Self::Program {
+                job_id: uuid::Uuid::new_v4().to_string(),
+            },
+        }
+    }
+}
+
+/// Parse a response line and check that it answers this request. The selection
+/// is reported only by a program request that the bridge executed.
+fn accept(line: &str, command: &str, request: &Request) -> Result<(Reply, Option<Selected>)> {
+    let response: BridgeResponse = serde_json::from_str(line)?;
+    let reply = match response.status.as_str() {
+        "success" => Reply::Success(response.data.unwrap_or_else(|| json!({}))),
+        "error" => Reply::Failure {
+            message: response
+                .message
+                .unwrap_or_else(|| "Unknown error".to_string()),
+            detail: response.detail,
+        },
+        "shutdown" if command == "shutdown_wait" => Reply::Shutdown,
+        "shutdown" => anyhow::bail!("Unexpected shutdown response to '{command}'"),
+        status => anyhow::bail!("Invalid bridge response status: '{status}'"),
+    };
+    let mismatch = "Bridge response job ID does not match the sent request";
+    let selected = match request {
+        Request::Control => {
+            anyhow::ensure!(response.job_id.is_none(), mismatch);
+            None
+        }
+        Request::Program { job_id } => {
+            let succeeded = matches!(reply, Reply::Success(_));
+            // An admission failure carries neither field.
+            let unidentified =
+                response.job_id.is_none() && !succeeded && response.selected_program.is_none();
+            anyhow::ensure!(
+                unidentified || response.job_id.as_ref() == Some(job_id),
+                mismatch
+            );
+            anyhow::ensure!(
+                !succeeded || response.selected_program.is_some(),
+                "Bridge program success response does not report selected_program"
+            );
+            response.selected_program
+        }
+    };
+    Ok((reply, selected))
+}
 
 impl BridgeClient {
     /// Send a command to the bridge and return the result.
@@ -65,36 +125,26 @@ impl BridgeClient {
             .or(read_timeout);
         let mut connection = Connection::connect(self.port, read_timeout, deadline)?;
 
-        let job_id = (!matches!(
-            command,
-            "ping"
-                | "status"
-                | "bridge_info"
-                | "job_status"
-                | "job_cancel"
-                | "job_result"
-                | "shutdown_wait"
-        ))
-        .then(|| uuid::Uuid::new_v4().to_string());
-        let request = BridgeRequest {
+        let request = Request::new(command);
+        let (job_id, program) = match &request {
+            Request::Control => (None, None),
+            Request::Program { job_id } => (Some(job_id.clone()), self.program.clone()),
+        };
+        let envelope = BridgeRequest {
             command: command.to_string(),
-            job_id: job_id.clone(),
-            program: if job_id.is_some() {
-                self.program.clone()
-            } else {
-                None
-            },
+            job_id,
+            program,
             args,
         };
 
-        let request_json = serde_json::to_string(&request)?;
+        let request_json = serde_json::to_string(&envelope)?;
         debug!("Sending: {}", request_json);
 
         let wire = format!("{request_json}\n");
         // From the first write onward, a transport/protocol failure cannot prove
         // that the bridge did not execute the command. Never replay it.
         let mut write_attempted = false;
-        let response = (|| -> Result<BridgeResponse> {
+        let (reply, selected) = (|| {
             connection.write_request(&wire, || write_attempted = true)?;
             let response_line = match connection.read_line() {
                 // EOF before any response: bridge closed the socket without replying.
@@ -122,32 +172,7 @@ impl BridgeClient {
 
             debug!("Received: {}", response_line.trim());
 
-            let response: BridgeResponse = serde_json::from_str(&response_line)?;
-            anyhow::ensure!(
-                matches!(response.status.as_str(), "success" | "error" | "shutdown"),
-                "Invalid bridge response status: '{}'",
-                response.status
-            );
-            anyhow::ensure!(
-                response.status != "shutdown" || command == "shutdown_wait",
-                "Unexpected shutdown response to '{command}'"
-            );
-            if response.job_id.is_some()
-                || (job_id.is_some()
-                    && (response.status == "success" || response.selected_program.is_some()))
-            {
-                anyhow::ensure!(
-                    response.job_id == job_id,
-                    "Bridge response job ID does not match the sent request"
-                );
-            }
-            if job_id.is_some() && response.status == "success" {
-                anyhow::ensure!(
-                    response.selected_program.is_some(),
-                    "Bridge program success response does not report selected_program"
-                );
-            }
-            Ok(response)
+            accept(&response_line, command, &request)
         })()
         .map_err(|error| {
             if !write_attempted {
@@ -160,38 +185,30 @@ impl BridgeClient {
                     command: command.to_owned(),
                 })
             };
-            match &job_id {
-                Some(id) => error.context(BridgeJob {
-                    id: id.clone(),
+            match &request {
+                Request::Program { job_id } => error.context(BridgeJob {
+                    id: job_id.clone(),
                     command: command.to_owned(),
                 }),
-                None => error,
+                Request::Control => error,
             }
         })?;
 
-        if job_id.is_some() && response.job_id == job_id {
-            if let Some(program) = response.selected_program {
-                self.selection.record(program);
-            }
+        if let Some(selected) = selected {
+            self.selection.record(selected);
         }
 
-        match response.status.as_str() {
-            "success" => Ok(response.data.unwrap_or(json!({}))),
-            "error" => {
-                let msg = response
-                    .message
-                    .unwrap_or_else(|| "Unknown error".to_string());
-                match response.detail {
-                    Some(detail) => Err(BridgeCommandError {
-                        message: msg,
-                        detail,
-                    }
-                    .into()),
-                    None => anyhow::bail!("{}", msg),
-                }
-            }
-            "shutdown" => Ok(json!({"status": "shutdown"})),
-            _ => unreachable!("response status was validated before dispatch"),
+        match reply {
+            Reply::Success(data) => Ok(data),
+            Reply::Failure {
+                message,
+                detail: Some(detail),
+            } => Err(BridgeCommandError { message, detail }.into()),
+            Reply::Failure {
+                message,
+                detail: None,
+            } => anyhow::bail!("{}", message),
+            Reply::Shutdown => Ok(json!({"status": "shutdown"})),
         }
     }
 }

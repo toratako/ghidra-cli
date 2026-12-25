@@ -1,4 +1,5 @@
 use super::BridgeClient;
+use crate::ipc::protocol::Selected;
 use std::io::{BufRead, BufReader, Error, ErrorKind, Write};
 use std::net::TcpListener;
 use std::time::Duration;
@@ -72,13 +73,19 @@ fn targeted_requests_track_executed_selection_but_controls_do_not_change_it() {
     });
     assert_eq!(selection.observed(), None);
     client.program_info().unwrap();
-    assert_eq!(selection.observed(), Some(Some("/requested".to_owned())));
+    assert_eq!(
+        selection.observed(),
+        Some(Selected::Open("/requested".to_owned()))
+    );
     assert!(client.send_command("comment_set", None).is_err());
-    assert_eq!(selection.observed(), Some(Some("/requested".to_owned())));
+    assert_eq!(
+        selection.observed(),
+        Some(Selected::Open("/requested".to_owned()))
+    );
     client.program_close().unwrap();
-    assert_eq!(selection.observed(), Some(None));
+    assert_eq!(selection.observed(), Some(Selected::Closed));
     client.bridge_info().unwrap();
-    assert_eq!(selection.observed(), Some(None));
+    assert_eq!(selection.observed(), Some(Selected::Closed));
     server.join().unwrap();
 }
 
@@ -525,7 +532,7 @@ fn program_response_identity_is_checked_before_observing_selection() {
     for status in ["success", "error"] {
         for identity in ["matching", "different", "missing"] {
             let selection = crate::ipc::client::ProgramSelection::default();
-            selection.record(Some("/previous".to_owned()));
+            selection.record(Selected::Open("/previous".to_owned()));
             let (result, request) = exchange_response("open_program", &selection, move |request| {
                 let mut response = serde_json::json!({
                     "status": status,
@@ -564,7 +571,10 @@ fn program_response_identity_is_checked_before_observing_selection() {
                         .downcast_ref::<crate::ipc::protocol::BridgeJob>()
                         .is_none());
                 }
-                assert_eq!(selection.observed(), Some(Some("/opened".to_owned())));
+                assert_eq!(
+                    selection.observed(),
+                    Some(Selected::Open("/opened".to_owned()))
+                );
             } else {
                 let error = result.unwrap_err();
                 assert!(error
@@ -577,7 +587,10 @@ fn program_response_identity_is_checked_before_observing_selection() {
                         .id,
                     sent_id
                 );
-                assert_eq!(selection.observed(), Some(Some("/previous".to_owned())));
+                assert_eq!(
+                    selection.observed(),
+                    Some(Selected::Open("/previous".to_owned()))
+                );
             }
         }
     }
@@ -586,7 +599,7 @@ fn program_response_identity_is_checked_before_observing_selection() {
 #[test]
 fn successful_program_reply_requires_a_selection_receipt() {
     let selection = crate::ipc::client::ProgramSelection::default();
-    selection.record(Some("/previous".to_owned()));
+    selection.record(Selected::Open("/previous".to_owned()));
     let (result, request) = exchange_response("open_program", &selection, |request| {
         serde_json::json!({
             "status": "success", "job_id": request["job_id"], "data": {"opened": true}
@@ -604,14 +617,17 @@ fn successful_program_reply_requires_a_selection_receipt() {
         request["job_id"]
     );
     assert!(error.root_cause().to_string().contains("selected_program"));
-    assert_eq!(selection.observed(), Some(Some("/previous".to_owned())));
+    assert_eq!(
+        selection.observed(),
+        Some(Selected::Open("/previous".to_owned()))
+    );
 }
 
 #[test]
 fn unexecuted_program_errors_preserve_selection_without_unknown_outcome() {
     for accepted in [false, true] {
         let selection = crate::ipc::client::ProgramSelection::default();
-        selection.record(Some("/previous".to_owned()));
+        selection.record(Selected::Open("/previous".to_owned()));
         let (result, _) = exchange_response("open_program", &selection, move |request| {
             let mut response = serde_json::json!({
                 "status": "error",
@@ -630,7 +646,10 @@ fn unexecuted_program_errors_preserve_selection_without_unknown_outcome() {
         assert!(error
             .downcast_ref::<crate::ipc::protocol::BridgeJob>()
             .is_none());
-        assert_eq!(selection.observed(), Some(Some("/previous".to_owned())));
+        assert_eq!(
+            selection.observed(),
+            Some(Selected::Open("/previous".to_owned()))
+        );
     }
 }
 
@@ -639,7 +658,7 @@ fn invalid_error_detail_is_unknown_before_dispatch_or_selection_update() {
     for command in ["comment_set", "job_cancel"] {
         for detail in [serde_json::json!(true), serde_json::json!([])] {
             let selection = crate::ipc::client::ProgramSelection::default();
-            selection.record(Some("/previous".to_owned()));
+            selection.record(Selected::Open("/previous".to_owned()));
             let (result, request) = exchange_response(command, &selection, move |request| {
                 let mut response = serde_json::json!({
                     "status": "error", "message": "Operation failed", "detail": detail,
@@ -664,7 +683,33 @@ fn invalid_error_detail_is_unknown_before_dispatch_or_selection_update() {
                     .map(|job| job.id.as_str()),
                 request.get("job_id").and_then(serde_json::Value::as_str)
             );
-            assert_eq!(selection.observed(), Some(Some("/previous".to_owned())));
+            assert_eq!(
+                selection.observed(),
+                Some(Selected::Open("/previous".to_owned()))
+            );
         }
     }
+}
+
+#[test]
+fn a_control_reply_carrying_a_job_id_is_not_trusted() {
+    let selection = crate::ipc::client::ProgramSelection::default();
+    let (result, _) = exchange_response("job_cancel", &selection, |_| {
+        serde_json::json!({
+            "status": "success", "job_id": uuid::Uuid::new_v4().to_string(),
+            "selected_program": "/opened", "data": {}
+        })
+    });
+    let error = result.unwrap_err();
+    assert!(error
+        .downcast_ref::<crate::ipc::protocol::BridgeOutcomeUnknownError>()
+        .is_some());
+    assert_eq!(
+        error.root_cause().to_string(),
+        "Bridge response job ID does not match the sent request"
+    );
+    assert!(error
+        .downcast_ref::<crate::ipc::protocol::BridgeJob>()
+        .is_none());
+    assert_eq!(selection.observed(), None);
 }

@@ -19,16 +19,16 @@ pub struct BridgeRequest {
     pub args: Option<serde_json::Value>,
 }
 
-/// Response from the Java bridge.
+/// Response from the Java bridge, before it is checked against its request.
 #[derive(Debug, Deserialize)]
-pub struct BridgeResponse<T = serde_json::Value> {
+pub struct BridgeResponse {
     pub status: String,
     #[serde(default)]
     pub job_id: Option<String>,
     /// Missing on controls/admission failures; explicit null means no program selected.
     #[serde(default, deserialize_with = "deserialize_selected_program")]
-    pub selected_program: Option<Option<String>>,
-    pub data: Option<T>,
+    pub selected_program: Option<Selected>,
+    pub data: Option<serde_json::Value>,
     #[serde(default)]
     pub message: Option<String>,
     /// Structured object attached to an error response (e.g. the containing
@@ -39,11 +39,30 @@ pub struct BridgeResponse<T = serde_json::Value> {
     pub detail: Option<serde_json::Value>,
 }
 
-fn deserialize_selected_program<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+/// The program an executed program request left selected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Selected {
+    Closed,
+    Open(String),
+}
+
+/// What a trusted response says about its command.
+#[derive(Debug)]
+pub(crate) enum Reply {
+    Success(serde_json::Value),
+    Failure {
+        message: String,
+        detail: Option<serde_json::Value>,
+    },
+    Shutdown,
+}
+
+fn deserialize_selected_program<'de, D>(deserializer: D) -> Result<Option<Selected>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    Option::<String>::deserialize(deserializer).map(Some)
+    Option::<String>::deserialize(deserializer)
+        .map(|program| Some(program.map_or(Selected::Closed, Selected::Open)))
 }
 
 fn deserialize_detail<'de, D>(deserializer: D) -> Result<Option<serde_json::Value>, D::Error>
@@ -181,11 +200,11 @@ mod tests {
             (r#"{"status":"error"}"#, None),
             (
                 r#"{"status":"success","selected_program":null}"#,
-                Some(None),
+                Some(Selected::Closed),
             ),
             (
                 r#"{"status":"error","selected_program":"/old/app"}"#,
-                Some(Some("/old/app".to_owned())),
+                Some(Selected::Open("/old/app".to_owned())),
             ),
         ] {
             let response: BridgeResponse = serde_json::from_str(wire).unwrap();
