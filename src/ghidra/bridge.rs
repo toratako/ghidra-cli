@@ -564,7 +564,7 @@ fn stop_bridge_with<T>(
 pub fn bridge_status(project_path: &Path) -> Result<BridgeStatus> {
     // Status is observational. Cleanup belongs to locked lifecycle operations.
     Ok(match Discovery::read(project_path)? {
-        Discovery::Live { port, pid } if BridgeClient::new(port).ping().unwrap_or(false) => {
+        Discovery::Live { port, pid } if BridgeClient::new(port).ping()? => {
             BridgeStatus::Running { port, pid }
         }
         _ => BridgeStatus::Stopped,

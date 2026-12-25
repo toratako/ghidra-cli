@@ -5,6 +5,11 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Report an invalid `GHIDRA_CLI_CONNECT_DEADLINE` from `bridge status` instead
+  of describing a running bridge as stopped.
+
 ## [0.11.0] - 2026-12-24
 
 This release supports Ghidra 12.2 with JDK 25 or newer. The minimum supported

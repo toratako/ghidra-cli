@@ -853,6 +853,8 @@ fn unusable_timeout_budgets_fail_before_any_bridge_request() {
         cases.extend(ordinary.iter().map(|args| (variable, args.clone())));
     }
     cases.push(("GHIDRA_CLI_CONNECT_DEADLINE", vec!["bridge", "ping"]));
+    // Status must not report a live bridge as stopped because it could not ask.
+    cases.push(("GHIDRA_CLI_CONNECT_DEADLINE", vec!["bridge", "status"]));
     cases.push(("GHIDRA_CLI_SHUTDOWN_TIMEOUT", vec!["bridge", "stop"]));
     for (variable, args) in cases {
         let output = bridge
