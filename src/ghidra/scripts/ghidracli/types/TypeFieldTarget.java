@@ -20,20 +20,10 @@ public final class TypeFieldTarget {
       throw new IllegalArgumentException("Type is not a struct or union: " + target.getPathName());
     }
     Composite type = (Composite) target;
-    String selector = TypeFields.selector(args);
-    if (selector.equals("offset") && type instanceof Union) {
-      throw new IllegalArgumentException("Union members require --field or --ordinal");
-    }
-    String name = JsonProtocol.getArgString(args, "field");
-    if (selector.equals("field") && name.isBlank()) {
-      throw new IllegalArgumentException("Field name must not be empty");
-    }
-    int index =
-        selector.equals("offset")
-            ? StructureFields.offset(args)
-            : selector.equals("ordinal")
-                ? JsonProtocol.getNonnegativeIntArg(args, "ordinal", 0)
-                : 0;
+    TypeFields.Selector selector =
+        type instanceof Union
+            ? TypeFields.Selector.parseMember(args, "Union members require --field or --ordinal")
+            : TypeFields.Selector.parse(args);
     DataTypeComponent[] components =
         type instanceof Structure structure
             ? structure.getDefinedComponents()
@@ -42,11 +32,11 @@ public final class TypeFieldTarget {
     for (DataTypeComponent field : components) {
       boolean match =
           switch (selector) {
-            case "field" -> name.equals(field.getFieldName());
-            case "ordinal" -> index == field.getOrdinal();
-            default ->
-                field.getOffset() == index
-                    || field.getOffset() < index && field.getEndOffset() >= index;
+            case TypeFields.Selector.Name(String name) -> name.equals(field.getFieldName());
+            case TypeFields.Selector.Ordinal(int ordinal) -> ordinal == field.getOrdinal();
+            case TypeFields.Selector.Offset(int offset) ->
+                field.getOffset() == offset
+                    || field.getOffset() < offset && field.getEndOffset() >= offset;
           };
       if (match) matches.add(field);
     }
@@ -57,23 +47,29 @@ public final class TypeFieldTarget {
       detail.add("candidates", candidates);
       throw new JsonProtocol.CommandException(
           "Ambiguous field "
-              + selector
+              + selector.key()
               + " in "
               + type.getPathName()
               + "; select a unique field name or ordinal",
           detail);
     }
     if (matches.isEmpty()) {
+      Object requested =
+          switch (selector) {
+            case TypeFields.Selector.Name(String name) -> name;
+            case TypeFields.Selector.Ordinal(int ordinal) -> ordinal;
+            case TypeFields.Selector.Offset(int offset) -> offset;
+          };
       throw new IllegalArgumentException(
           "No defined field matches "
-              + selector
+              + selector.key()
               + " "
-              + (selector.equals("field") ? name : index)
+              + requested
               + " in "
               + type.getPathName());
     }
     DataTypeComponent field = matches.get(0);
-    if (selector.equals("offset") && field.getOffset() != index) {
+    if (selector instanceof TypeFields.Selector.Offset(int offset) && field.getOffset() != offset) {
       throw new IllegalArgumentException(
           "Offset is inside a field; use its starting offset " + field.getOffset());
     }

@@ -14,7 +14,42 @@ import java.util.Objects;
 final class TypeFields {
   private TypeFields() {}
 
-  static String selector(JsonObject args) {
+  /** The one field selection a request names: --offset, --ordinal, or --field. */
+  sealed interface Selector {
+    /** Selectors that also apply to unions, whose members have no distinct offsets. */
+    sealed interface Member extends Selector {}
+
+    record Offset(int value) implements Selector {}
+
+    record Ordinal(int value) implements Member {}
+
+    record Name(String value) implements Member {}
+
+    /** The request argument that made the selection. */
+    default String key() {
+      return switch (this) {
+        case Offset offset -> "offset";
+        case Ordinal ordinal -> "ordinal";
+        case Name name -> "field";
+      };
+    }
+
+    static Selector parse(JsonObject args) {
+      String key = selectedKey(args);
+      return key.equals("offset")
+          ? new Offset(StructureFields.offset(args))
+          : memberValue(args, key);
+    }
+
+    /** Reject an offset before reading its value: it can never select a union member. */
+    static Member parseMember(JsonObject args, String offsetRejection) {
+      String key = selectedKey(args);
+      if (key.equals("offset")) throw new IllegalArgumentException(offsetRejection);
+      return memberValue(args, key);
+    }
+  }
+
+  private static String selectedKey(JsonObject args) {
     String selected = null;
     for (String key : new String[] {"offset", "ordinal", "field"}) {
       if (args == null || !args.has(key) || args.get(key).isJsonNull()) continue;
@@ -27,9 +62,16 @@ final class TypeFields {
     return selected;
   }
 
-  private static DataTypeComponent named(Composite type, JsonObject args) {
+  private static Selector.Member memberValue(JsonObject args, String key) {
+    if (key.equals("ordinal")) {
+      return new Selector.Ordinal(JsonProtocol.getNonnegativeIntArg(args, "ordinal", 0));
+    }
     String name = JsonProtocol.getArgString(args, "field");
     if (name.isBlank()) throw new IllegalArgumentException("Field name must not be empty");
+    return new Selector.Name(name);
+  }
+
+  private static DataTypeComponent named(Composite type, String name) {
     DataTypeComponent[] fields =
         type instanceof Structure
             ? ((Structure) type).getDefinedComponents()
@@ -62,21 +104,20 @@ final class TypeFields {
   }
 
   static StructureSelection structureSelection(Structure struct, JsonObject args) {
-    String selector = selector(args);
-    if (selector.equals("offset")) {
-      int offset = StructureFields.offset(args);
-      return new StructureSelection(offset, StructureFields.target(struct, offset));
-    }
-    DataTypeComponent field;
-    if (selector.equals("field")) {
-      field = named(struct, args);
-    } else {
-      int ordinal = JsonProtocol.getNonnegativeIntArg(args, "ordinal", 0);
-      if (ordinal >= struct.getNumComponents())
-        throw new IllegalArgumentException(
-            "Struct field ordinal is outside the structure: " + ordinal);
-      field = struct.getComponent(ordinal);
-    }
+    return switch (Selector.parse(args)) {
+      case Selector.Offset(int offset) ->
+          new StructureSelection(offset, StructureFields.target(struct, offset));
+      case Selector.Name(String name) -> selectionOf(named(struct, name));
+      case Selector.Ordinal(int ordinal) -> {
+        if (ordinal >= struct.getNumComponents())
+          throw new IllegalArgumentException(
+              "Struct field ordinal is outside the structure: " + ordinal);
+        yield selectionOf(struct.getComponent(ordinal));
+      }
+    };
+  }
+
+  private static StructureSelection selectionOf(DataTypeComponent field) {
     return new StructureSelection(
         field.getOffset(), field.getDataType() == DataType.DEFAULT ? null : field);
   }
@@ -89,15 +130,11 @@ final class TypeFields {
   }
 
   static int unionOrdinal(Union union, JsonObject args) {
-    switch (selector(args)) {
-      case "field":
-        return named(union, args).getOrdinal();
-      case "ordinal":
-        return JsonProtocol.getNonnegativeIntArg(args, "ordinal", 0);
-      default:
-        throw new IllegalArgumentException(
-            "Union members require --ordinal or --field, not --offset");
-    }
+    String offsetRejection = "Union members require --ordinal or --field, not --offset";
+    return switch (Selector.parseMember(args, offsetRejection)) {
+      case Selector.Name(String name) -> named(union, name).getOrdinal();
+      case Selector.Ordinal(int ordinal) -> ordinal;
+    };
   }
 
   /** Native packing and alignment use int arithmetic and can wrap the composite size. */

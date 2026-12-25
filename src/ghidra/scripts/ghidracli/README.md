@@ -491,8 +491,9 @@ request-owned transaction. Never replace the whole structure with the staged cop
 Ghidra discards component settings when rebuilding it. Metadata-only edits update
 the original component, preserving its settings; layout edits leave other
 components' settings intact.
-`TypeFields` resolves mutually exclusive selectors and builds the common field
-receipt. Names match actual field names, never generated display names. Named
+`TypeFields.Selector` parses the mutually exclusive offset/ordinal/name selection
+once; unions accept only its `Member` cases. `TypeFields` also builds the common
+field receipt. Names match actual field names, never generated display names. Named
 struct set/clear resolve to the guarded offset path; named deletion can identify
 bit-fields and zero-length components that offset deletion must reject.
 `field set` and `field clear` share the staged edit path. `field append` appends
