@@ -37,7 +37,10 @@ Shared domain helpers stay with their domain: `FunctionQueries` in `function`,
 `TypeResolver` in `types`, and `MemoryBlockInfo` in `memory`.
 Enumerate indirect thunks with `FunctionQueries.thunksOf`, never
 `getFunctionThunkAddresses(true)`: the native call recurses and a deep chain
-overflows the script thread's stack, which is fatal to the bridge.
+overflows the script thread's stack, which is fatal to the bridge. Ghidra also
+recurses when it first loads a function whose own thunk chain is deep. Call graph
+lookups report that through `CallReferences.readFunctionMetadata`; other lookups
+do not guard against it.
 
 Function disassembly resolves the function in `function` and reads instruction
 rows through `listing.InstructionListing`. `listing` and `memory` do not depend

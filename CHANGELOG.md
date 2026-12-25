@@ -8,8 +8,9 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Keep the bridge running when `function delete`, `symbol delete`, or a namespace
-  rename, move, or deletion reaches a function with a very deep thunk chain.
-  Native thunk enumeration overflowed the stack and ended the bridge.
+  rename, move, or deletion affects the function at the end of a very deep thunk
+  chain. Listing the thunks that forward to it overflowed the stack and ended the
+  bridge.
 - Report an invalid `GHIDRA_CLI_CONNECT_DEADLINE` from `bridge status` instead
   of describing a running bridge as stopped.
 - Let a concurrent start wait for the whole launch budget, so it reuses the
