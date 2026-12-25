@@ -456,7 +456,6 @@ public final class TypeCommands {
               getArgString(args, "field_name"),
               type,
               comment,
-              comment != null,
               StructureFields.size(args));
       TypeResizeCommands.PropagationSnapshot propagation =
           plan.changesSize() ? new TypeResizeCommands.PropagationSnapshot(session, struct) : null;

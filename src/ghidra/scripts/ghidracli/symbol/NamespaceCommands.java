@@ -33,10 +33,12 @@ import java.util.Set;
 public final class NamespaceCommands {
   private final ProgramSession session;
   private final NamespaceSupport namespaces;
+  private final FunctionQueries functionQueries;
 
   public NamespaceCommands(ProgramSession session) {
     this.session = session;
     namespaces = new NamespaceSupport(session);
+    functionQueries = new FunctionQueries(session, new AddressResolver(session));
   }
 
   public JsonObject handleList(JsonObject args) throws ghidra.util.exception.CancelledException {
@@ -152,7 +154,7 @@ public final class NamespaceCommands {
           Function function = session.program().getFunctionManager().getFunction(entry.getKey());
           if (function == null)
             throw new IllegalStateException("Ghidra removed a descendant function");
-          JsonObject after = functionSnapshot(function);
+          JsonObject after = functionQueries.namespaceDependentState(function);
           if (!entry.getValue().equals(after)) {
             JsonObject change = new JsonObject();
             change.addProperty("id", Long.toString(entry.getKey()));
@@ -313,7 +315,7 @@ public final class NamespaceCommands {
       if (member.getSymbolType() == SymbolType.FUNCTION) {
         Function function = (Function) member.getObject();
         if (!found.containsKey(member.getID()))
-          found.put(member.getID(), functionSnapshot(function));
+          found.put(member.getID(), functionQueries.namespaceDependentState(function));
         // Thunks outside the stored hierarchy can inherit the target's
         // signature and (for default names) its effective class namespace.
         Address[] thunks = function.getFunctionThunkAddresses(true);
@@ -322,19 +324,11 @@ public final class NamespaceCommands {
           session.monitor().checkCancelled();
           Function thunk = session.program().getFunctionManager().getFunctionAt(address);
           if (thunk != null && !found.containsKey(thunk.getID())) {
-            found.put(thunk.getID(), functionSnapshot(thunk));
+            found.put(thunk.getID(), functionQueries.namespaceDependentState(thunk));
           }
         }
       }
     }
     return found;
-  }
-
-  private JsonObject functionSnapshot(Function function) throws CancelledException {
-    FunctionQueries queries = new FunctionQueries(session, new AddressResolver(session));
-    JsonObject result = queries.signatureDetailsToJson(function);
-    result.addProperty("signature", function.getPrototypeString(false, false));
-    result.addProperty("calling_convention", function.getCallingConventionName());
-    return result;
   }
 }

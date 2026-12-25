@@ -7,7 +7,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressIterator;
-import ghidra.program.model.address.AddressRange;
 import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
@@ -72,15 +71,7 @@ public final class FunctionCandidateSearch {
     result.add("results", results);
     result.addProperty("count", results.size());
     result.addProperty("scope", "candidate-starts");
-    JsonArray ranges = new JsonArray();
-    for (AddressRange range : scope.getAddressRanges()) {
-      session.monitor().checkCancelled();
-      JsonObject row = new JsonObject();
-      row.addProperty("start", AddressCodec.format(range.getMinAddress()));
-      row.addProperty("end", AddressCodec.format(range.getMaxAddress()));
-      ranges.add(row);
-    }
-    result.add("ranges", ranges);
+    result.add("ranges", AddressCodec.ranges(scope, session.monitor()));
     JsonObject scan = new JsonObject();
     scan.addProperty("complete", complete);
     if (!complete) scan.addProperty("stop_reason", "limit");

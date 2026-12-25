@@ -150,15 +150,16 @@ public final class FunctionQueries {
 
   JsonObject functionDetailToJson(Function func) throws ghidra.util.exception.CancelledException {
     JsonObject result = functionToJson(func);
-    JsonArray ranges = new JsonArray();
-    for (var range : func.getBody().getAddressRanges()) {
-      session.monitor().checkCancelled();
-      JsonObject row = new JsonObject();
-      row.addProperty("start", AddressCodec.format(range.getMinAddress()));
-      row.addProperty("end", AddressCodec.format(range.getMaxAddress()));
-      ranges.add(row);
-    }
-    result.add("body_ranges", ranges);
+    result.add("body_ranges", AddressCodec.ranges(func.getBody(), session.monitor()));
+    return result;
+  }
+
+  /** Signature state a namespace change can alter, for before/after receipts. */
+  public JsonObject namespaceDependentState(Function function)
+      throws ghidra.util.exception.CancelledException {
+    JsonObject result = signatureDetailsToJson(function);
+    result.addProperty("signature", function.getPrototypeString(false, false));
+    result.addProperty("calling_convention", function.getCallingConventionName());
     return result;
   }
 

@@ -10,7 +10,6 @@ import ghidra.app.script.GhidraScript;
 import ghidra.app.util.PseudoDisassembler;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressIterator;
-import ghidra.program.model.address.AddressRange;
 import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.listing.Program;
@@ -139,15 +138,7 @@ public final class AddressTableSearch {
     result.addProperty("count", results.size());
     result.addProperty("detector", "ghidra-address-table");
     result.addProperty("scope", "candidate-starts");
-    JsonArray ranges = new JsonArray();
-    for (AddressRange range : scope.getAddressRanges()) {
-      session.monitor().checkCancelled();
-      JsonObject row = new JsonObject();
-      row.addProperty("start", AddressCodec.format(range.getMinAddress()));
-      row.addProperty("end", AddressCodec.format(range.getMaxAddress()));
-      ranges.add(row);
-    }
-    result.add("ranges", ranges);
+    result.add("ranges", AddressCodec.ranges(scope, session.monitor()));
     result.addProperty("pointer_size", pointerSize);
     result.addProperty("endian", program.getLanguage().isBigEndian() ? "big" : "little");
     result.addProperty(

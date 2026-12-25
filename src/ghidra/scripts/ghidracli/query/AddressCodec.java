@@ -1,10 +1,16 @@
 package ghidracli.query;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressFactory;
+import ghidra.program.model.address.AddressRange;
+import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.address.AddressSpace;
 import ghidra.program.model.address.SegmentedAddress;
 import ghidra.program.model.address.SegmentedAddressSpace;
+import ghidra.util.exception.CancelledException;
+import ghidra.util.task.TaskMonitor;
 import java.math.BigInteger;
 import java.util.regex.Pattern;
 
@@ -116,6 +122,20 @@ public final class AddressCodec {
       throw invalid(text);
     }
     return parse(factory, text);
+  }
+
+  /** Inclusive {start, end} rows, one per contiguous range. */
+  public static JsonArray ranges(AddressSetView addresses, TaskMonitor monitor)
+      throws CancelledException {
+    JsonArray result = new JsonArray();
+    for (AddressRange range : addresses.getAddressRanges()) {
+      monitor.checkCancelled();
+      JsonObject row = new JsonObject();
+      row.addProperty("start", format(range.getMinAddress()));
+      row.addProperty("end", format(range.getMaxAddress()));
+      result.add(row);
+    }
+    return result;
   }
 
   public static String format(Address address) {

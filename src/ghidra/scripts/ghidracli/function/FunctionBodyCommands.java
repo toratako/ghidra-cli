@@ -2,7 +2,6 @@ package ghidracli.function;
 
 import static ghidracli.protocol.JsonProtocol.errorResult;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import ghidra.program.model.address.Address;
@@ -40,11 +39,12 @@ public final class FunctionBodyCommands {
     validateBody(requested, function);
     AddressSet before = new AddressSet(function.getBody());
     boolean changed = !before.hasSameAddresses(requested);
-    JsonObject effects = emptyEffects();
+    List<Long> labels = List.of();
+    List<ReferenceState> references = List.of();
     if (changed) {
       AddressSet removed = before.subtract(requested);
-      List<Long> labels = removedLabels(function, removed);
-      List<ReferenceState> references = removedReferences(function, removed);
+      labels = removedLabels(function, removed);
+      references = removedReferences(function, removed);
       session.monitor().checkCancelled();
       // setBody acts on this function even when it is a thunk. Child namespaces,
       // including call-signature overrides, retain their native independent lifetime.
@@ -53,8 +53,8 @@ public final class FunctionBodyCommands {
       if (!function.getBody().hasSameAddresses(requested)) {
         throw new IllegalStateException("Ghidra did not retain the requested function body");
       }
-      effects = observedEffects(labels, references);
     }
+    JsonObject effects = observedEffects(labels, references);
 
     JsonObject result = new JsonObject();
     result.addProperty("function", function.getName());
@@ -206,25 +206,9 @@ public final class FunctionBodyCommands {
     return result;
   }
 
-  private static JsonObject emptyEffects() {
-    JsonObject result = new JsonObject();
-    result.addProperty("deleted_labels", 0);
-    result.addProperty("deleted_references", 0);
-    result.addProperty("disassociated_variable_references", 0);
-    return result;
-  }
-
   private JsonObject bodyToJson(AddressSetView body) throws CancelledException {
-    JsonArray ranges = new JsonArray();
-    for (var range : body.getAddressRanges()) {
-      session.monitor().checkCancelled();
-      JsonObject row = new JsonObject();
-      row.addProperty("start", AddressCodec.format(range.getMinAddress()));
-      row.addProperty("end", AddressCodec.format(range.getMaxAddress()));
-      ranges.add(row);
-    }
     JsonObject result = new JsonObject();
-    result.add("body_ranges", ranges);
+    result.add("body_ranges", AddressCodec.ranges(body, session.monitor()));
     result.addProperty("size", body.getNumAddresses());
     return result;
   }

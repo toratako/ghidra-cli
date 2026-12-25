@@ -34,9 +34,11 @@ import java.util.Set;
 
 public final class SymbolCommands {
   private final ProgramSession session;
+  private final FunctionQueries functionQueries;
 
   public SymbolCommands(ProgramSession session) {
     this.session = session;
+    functionQueries = new FunctionQueries(session, new AddressResolver(session));
   }
 
   public JsonObject handleSymbolList(JsonObject args)
@@ -288,7 +290,8 @@ public final class SymbolCommands {
       }
       Function function =
           symbol.getSymbolType() == SymbolType.FUNCTION ? (Function) symbol.getObject() : null;
-      JsonObject functionBefore = function == null ? null : functionMoveSnapshot(function);
+      JsonObject functionBefore =
+          function == null ? null : functionQueries.namespaceDependentState(function);
       Set<Long> typesBefore = function == null ? null : dataTypeIds();
       if (changed) symbol.setNamespace(destination);
       if (symbol.isDeleted()
@@ -304,7 +307,7 @@ public final class SymbolCommands {
       result.add("after", symbolToJson(symbol));
       if (function != null) {
         result.add("function_before", functionBefore);
-        result.add("function_after", functionMoveSnapshot(function));
+        result.add("function_after", functionQueries.namespaceDependentState(function));
         JsonArray createdTypes = new JsonArray();
         var types = session.program().getDataTypeManager().getAllDataTypes();
         while (types.hasNext()) {
@@ -325,14 +328,6 @@ public final class SymbolCommands {
     } catch (Exception e) {
       return failureResult("Failed to move symbol", e);
     }
-  }
-
-  private JsonObject functionMoveSnapshot(Function function) throws CancelledException {
-    FunctionQueries queries = new FunctionQueries(session, new AddressResolver(session));
-    JsonObject result = queries.signatureDetailsToJson(function);
-    result.addProperty("signature", function.getPrototypeString(false, false));
-    result.addProperty("calling_convention", function.getCallingConventionName());
-    return result;
   }
 
   private Set<Long> dataTypeIds() throws CancelledException {
@@ -386,10 +381,9 @@ public final class SymbolCommands {
       rejectNamespaceEdits(toDelete);
       Set<Long> selectedIds = new HashSet<>();
       for (Symbol symbol : toDelete) selectedIds.add(symbol.getID());
-      FunctionQueries queries = new FunctionQueries(session, new AddressResolver(session));
       for (Symbol symbol : toDelete) {
         if (symbol.getSymbolType() == SymbolType.FUNCTION) {
-          queries.requireNoOutsideThunks((Function) symbol.getObject(), selectedIds);
+          functionQueries.requireNoOutsideThunks((Function) symbol.getObject(), selectedIds);
         }
         if (symbol.getSymbolType() == SymbolType.LIBRARY
             && symbolTable.getChildren(symbol).hasNext()) {

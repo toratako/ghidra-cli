@@ -37,6 +37,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 public final class TypeImportCommands {
   private final ProgramSession session;
@@ -142,24 +143,7 @@ public final class TypeImportCommands {
       int stagingTransaction = parsedManager.startTransaction("Stage C definitions");
       try {
         DataTypeConflictHandler stagingHandler =
-            new DataTypeConflictHandler() {
-              @Override
-              public ConflictResult resolveConflict(DataType added, DataType existing) {
-                return added.getSourceArchive() == null
-                    ? ConflictResult.REPLACE_EXISTING
-                    : ConflictResult.USE_EXISTING;
-              }
-
-              @Override
-              public boolean shouldUpdate(DataType source, DataType local) {
-                return source.getSourceArchive() == null;
-              }
-
-              @Override
-              public DataTypeConflictHandler getSubsequentHandler() {
-                return this;
-              }
-            };
+            replacing(added -> added.getSourceArchive() == null);
         for (DataType dt : parsedTypes) {
           session.monitor().checkCancelled();
           parsedManager.resolve(dt, stagingHandler);
@@ -200,24 +184,7 @@ public final class TypeImportCommands {
       // Referenced types outside this import retain their live definitions,
       // even if staging a declaration affected a shared dependency there.
       DataTypeConflictHandler handler =
-          new DataTypeConflictHandler() {
-            @Override
-            public ConflictResult resolveConflict(DataType added, DataType existing) {
-              return importedPaths.contains(added.getPathName())
-                  ? ConflictResult.REPLACE_EXISTING
-                  : ConflictResult.USE_EXISTING;
-            }
-
-            @Override
-            public boolean shouldUpdate(DataType source, DataType local) {
-              return importedPaths.contains(source.getPathName());
-            }
-
-            @Override
-            public DataTypeConflictHandler getSubsequentHandler() {
-              return this;
-            }
-          };
+          replacing(added -> importedPaths.contains(added.getPathName()));
       Set<DataType> replaced = new HashSet<>();
       for (String path : importedPaths) {
         DataType existing = dtm.getDataType(path);
@@ -264,6 +231,26 @@ public final class TypeImportCommands {
     } catch (Exception e) {
       return failureResult("Failed to import C types", e);
     }
+  }
+
+  /** Overwrite existing types only with the definitions this import owns. */
+  private static DataTypeConflictHandler replacing(Predicate<DataType> owned) {
+    return new DataTypeConflictHandler() {
+      @Override
+      public ConflictResult resolveConflict(DataType added, DataType existing) {
+        return owned.test(added) ? ConflictResult.REPLACE_EXISTING : ConflictResult.USE_EXISTING;
+      }
+
+      @Override
+      public boolean shouldUpdate(DataType source, DataType local) {
+        return owned.test(source);
+      }
+
+      @Override
+      public DataTypeConflictHandler getSubsequentHandler() {
+        return this;
+      }
+    };
   }
 
   /** Native parsing can return normally after omitting requested definitions or members. */

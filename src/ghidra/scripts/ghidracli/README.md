@@ -472,7 +472,8 @@ not invoke whole-program analysis.
 
 `AddressCodec` owns strict parsing and address serialization. The
 [wire address contract](../../../ipc/README.md#addresses-and-symbol-targets) covers space qualification, numeric-looking space names, and word remainders.
-Use `format(Address)` for address fields and generated diagnostics, and
+Use `format(Address)` for address fields and generated diagnostics,
+`ranges(AddressSetView, TaskMonitor)` for inclusive range arrays, and
 `parse(AddressFactory, String)` for address-only inputs. `isExplicit` classifies
 explicit-looking input, including malformed tokens; `isValidSyntax` validates
 syntax when no program factory exists, such as import base-address options.

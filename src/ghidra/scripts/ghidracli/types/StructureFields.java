@@ -105,7 +105,6 @@ public final class StructureFields {
       String name,
       DataType type,
       String comment,
-      boolean commentSpecified,
       Integer sizeOverride)
       throws Exception {
     if (sizeOverride != null && type == null)
@@ -114,7 +113,7 @@ public final class StructureFields {
     DataTypeComponent old = selected.field;
     if (old != null && old.getLength() == 0)
       throw conflict("Zero-length fields are not supported by layout edits", old);
-    if (name == null && type == null && !commentSpecified)
+    if (name == null && type == null && comment == null)
       throw new IllegalArgumentException(
           "At least one of --name, --type, or --comment is required");
     if (old == null && type == null)
@@ -122,7 +121,7 @@ public final class StructureFields {
     validateName(struct, old, name);
     String effectiveName = name != null ? name : old == null ? null : old.getFieldName();
     String effectiveComment =
-        commentSpecified
+        comment != null
             ? (comment.isEmpty() ? null : comment)
             : old == null ? null : old.getComment();
     if (type != null && struct.isPackingEnabled())
@@ -163,7 +162,7 @@ public final class StructureFields {
       // Metadata changes are safe even in packed structures.
       DataTypeComponent field = staged.getComponent(old.getOrdinal());
       if (name != null) field.setFieldName(name);
-      if (commentSpecified) staged.getComponent(old.getOrdinal()).setComment(effectiveComment);
+      if (comment != null) staged.getComponent(old.getOrdinal()).setComment(effectiveComment);
     } else {
       int desiredLength = Math.max(length(struct), offset + newSize);
       if (desiredLength > length(staged)) staged.growStructure(desiredLength - length(staged));
