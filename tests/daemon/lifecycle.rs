@@ -198,3 +198,28 @@ fn shutdown_closes_incomplete_requests_without_waiting_for_socket_read_timeout()
         )
         .unwrap();
 }
+
+#[test]
+#[serial]
+fn listener_keeps_accepting_after_a_failed_accept() {
+    require_ghidra!();
+    ensure_test_project(test_project(), TEST_PROGRAM);
+    let harness = start_daemon();
+    let result = harness
+        .client()
+        .unwrap()
+        .script_run_source(
+            include_str!("../fixtures/daemon/CheckAcceptFailureRecovery.java"),
+            &[],
+            &[],
+            false,
+        )
+        .unwrap();
+    assert!(
+        result["stdout"]
+            .as_str()
+            .unwrap()
+            .contains("listener survives accept failures"),
+        "{result}"
+    );
+}

@@ -34,6 +34,7 @@ final class BridgeServer {
   private static final int MAX_PENDING_CLIENTS = 128;
   private static final int MAX_RESPONSE_THREADS = 16;
   private static final int MAX_PENDING_RESPONSES = 256;
+  private static final long ACCEPT_RETRY_MS = 1000;
   private final Gson gson = new GsonBuilder().serializeNulls().create();
   private final AtomicLong nextClientThreadId = new AtomicLong(1);
   private final AtomicLong nextResponseThreadId = new AtomicLong(1);
@@ -130,7 +131,19 @@ final class BridgeServer {
   private void acceptClients() {
     try {
       while (!shutdownComplete.getAsBoolean()) {
-        Socket client = serverSocket.accept();
+        Socket client;
+        try {
+          client = serverSocket.accept();
+        } catch (IOException e) {
+          if (shutdownComplete.getAsBoolean()) return;
+          errors.accept("Accept error: " + e.getMessage());
+          shutdown.run();
+          if (serverSocket.isClosed()) return;
+          // A failed final save resumes the bridge, so the listener must keep
+          // serving. Pause so a lasting failure does not spin.
+          Thread.sleep(ACCEPT_RETRY_MS);
+          continue;
+        }
         clients.add(client);
         readingClients.add(client);
         try {
@@ -139,11 +152,8 @@ final class BridgeServer {
           rejectClient(client, "Bridge has too many concurrent clients; retry shortly");
         }
       }
-    } catch (IOException e) {
-      if (!shutdownComplete.getAsBoolean()) {
-        errors.accept("Accept error: " + e.getMessage());
-        shutdown.run();
-      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
     } finally {
       connectionExecutor.shutdown();
     }
