@@ -17,7 +17,6 @@ const DECOMPILE: &str = "GHIDRA_CLI_DECOMPILE_TIMEOUT";
 
 /// Check the budgets shared by all bridge commands before one can start a
 /// bridge or save an import. The decompiler budget affects only its own commands.
-#[allow(dead_code)] // CLI preflight; library callers validate each budget on use.
 pub(crate) fn validate_bridge_budgets() -> Result<()> {
     launch(None)?;
     connect()?;

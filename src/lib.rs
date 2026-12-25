@@ -1,25 +1,18 @@
-//! Library exports for ghidra-cli development tools and testing infrastructure.
-//!
-//! This module exposes the CLI definition and components needed for integration tests.
+//! The whole CLI. The `ghidra-cli` binary only calls [`run`]; developer tasks and
+//! integration tests use the public modules.
 
+mod address;
+mod app;
 pub mod cli;
-
-#[path = "error.rs"]
-pub mod error;
-
 pub mod config;
-
-#[path = "ipc/mod.rs"]
+mod entry;
+pub mod error;
+mod filter;
+mod format;
+pub mod ghidra;
 pub mod ipc;
-
+mod query;
+mod terminal;
 mod timeout;
 
-/// Re-export bridge module for integration tests.
-#[path = "ghidra"]
-pub mod ghidra {
-    pub mod bridge;
-    pub mod installation;
-    pub mod java;
-    #[allow(dead_code)] // Local CLI project listing/data checks are not library entry points.
-    pub(crate) mod project;
-}
+pub use entry::run;

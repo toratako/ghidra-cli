@@ -245,9 +245,12 @@ fn test_find_bytes_rejects_incomplete_patterns() {
     require_ghidra!();
     let client = harness().client().unwrap();
     for pattern in ["", " ", "0x", "909", "0x9", "gg", "+1"] {
-        assert!(client.find_bytes(pattern).is_err(), "accepted {pattern:?}");
+        assert!(
+            client.find_bytes(pattern, None).is_err(),
+            "accepted {pattern:?}"
+        );
     }
-    assert!(client.find_bytes("0x90 90").is_ok());
+    assert!(client.find_bytes("0x90 90", None).is_ok());
 }
 
 #[test]
@@ -282,7 +285,7 @@ fn test_string_refs_match_string_values_independent_of_locale() {
     let checked = std::panic::catch_unwind(|| {
         for value in values {
             let pattern = value.to_lowercase();
-            let found = client.find_string(&pattern).unwrap();
+            let found = client.find_string(&pattern, None, None, None).unwrap();
             let references = client.string_refs(pattern.clone()).unwrap();
             assert_eq!(found["count"], 1, "{pattern:?}: {found}");
             assert_eq!(references["count"], 1, "{pattern:?}: {references}");
@@ -331,16 +334,31 @@ fn test_find_text_encodings_and_defined_string_boundary() {
         .unwrap();
     client.open_program(&name).unwrap();
     let checked = std::panic::catch_unwind(|| {
-        let defined = client.find_string("password").unwrap();
+        let defined = client.find_string("password", None, None, None).unwrap();
         assert_eq!(defined["count"], 1, "{defined}");
         assert_eq!(defined["results"][0]["value"], "Password");
-        assert_eq!(client.find_string("RawOnly").unwrap()["count"], 0);
-        assert_eq!(client.find_string("").unwrap()["count"], 1);
-        assert_eq!(client.find_text("Password", "utf-8").unwrap()["count"], 2);
-        assert_eq!(client.find_text("password", "utf-8").unwrap()["count"], 0);
-        assert_eq!(client.find_text("RawOnly", "ascii").unwrap()["count"], 1);
-        assert_eq!(client.find_text("aa", "utf-8").unwrap()["count"], 4);
-        let long = client.find_text(&"X".repeat(300), "utf-8").unwrap();
+        assert_eq!(
+            client.find_string("RawOnly", None, None, None).unwrap()["count"],
+            0
+        );
+        assert_eq!(
+            client.find_string("", None, None, None).unwrap()["count"],
+            1
+        );
+        assert_eq!(
+            client.find_text("Password", "utf-8", None).unwrap()["count"],
+            2
+        );
+        assert_eq!(
+            client.find_text("password", "utf-8", None).unwrap()["count"],
+            0
+        );
+        assert_eq!(
+            client.find_text("RawOnly", "ascii", None).unwrap()["count"],
+            1
+        );
+        assert_eq!(client.find_text("aa", "utf-8", None).unwrap()["count"], 4);
+        let long = client.find_text(&"X".repeat(300), "utf-8", None).unwrap();
         assert_eq!(long["count"], 1);
         assert_eq!(long["results"][0]["byte_length"], 300);
         for (encoding, address, length, canonical) in [
@@ -349,7 +367,7 @@ fn test_find_text_encodings_and_defined_string_boundary() {
             ("utf-16be", 0x6000, 4, "UTF-16BE"),
             ("shift_jis", 0x7000, 4, "Shift_JIS"),
         ] {
-            let found = client.find_text("日本", encoding).unwrap();
+            let found = client.find_text("日本", encoding, None).unwrap();
             assert_eq!(found["count"], 1, "{encoding}: {found}");
             let row = &found["results"][0];
             assert_eq!(
@@ -366,14 +384,14 @@ fn test_find_text_encodings_and_defined_string_boundary() {
         let default = client
             .send_command("find_text", Some(serde_json::json!({"text": "日本"})))
             .unwrap();
-        assert_eq!(default, client.find_text("日本", "utf-8").unwrap());
+        assert_eq!(default, client.find_text("日本", "utf-8", None).unwrap());
         for (text, encoding, message) in [
             ("日本", "ascii", "cannot be encoded"),
             ("needle", "no-such-encoding", "Unsupported encoding"),
             ("needle", "", "Unsupported encoding"),
             ("", "utf-8", "Non-empty text"),
         ] {
-            let error = client.find_text(text, encoding).unwrap_err();
+            let error = client.find_text(text, encoding, None).unwrap_err();
             assert!(error.to_string().contains(message), "{error}");
         }
         let output = ghidra(harness())
@@ -384,7 +402,7 @@ fn test_find_text_encodings_and_defined_string_boundary() {
         let rows: serde_json::Value = output.data();
         assert_eq!(
             rows,
-            client.find_text("日本", "utf-16le").unwrap()["results"]
+            client.find_text("日本", "utf-16le", None).unwrap()["results"]
         );
     });
     client.open_program(TEST_PROGRAM).unwrap();
@@ -411,8 +429,8 @@ fn exact_search_continues_after_address_space_maximum() {
     client.open_program(&name).unwrap();
     let checked = std::panic::catch_unwind(|| {
         for result in [
-            client.find_bytes("58").unwrap(),
-            client.find_text("X", "ascii").unwrap(),
+            client.find_bytes("58", None).unwrap(),
+            client.find_text("X", "ascii", None).unwrap(),
         ] {
             assert_eq!(result["count"], 2, "{result}");
             assert_eq!(result["results"][0]["address"], "0xffffffff");

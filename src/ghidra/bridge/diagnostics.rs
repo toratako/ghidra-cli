@@ -139,7 +139,7 @@ pub fn runtime_check(config: &Config, install: &Installation) -> Result<Value> {
         Some(config.get_launch_timeout()?),
         None,
     )?;
-    let port = super::ensure_bridge_running(&project, install, BridgeStartMode::Project)?;
+    let port = super::start_bridge(&project, install, BridgeStartMode::Project, None)?;
     let ping = BridgeClient::new(port).ping();
     if let Err(error) = super::stop_bridge(&project) {
         let retained = work.keep();

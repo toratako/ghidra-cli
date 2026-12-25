@@ -24,7 +24,6 @@ pub use memory::MemoryBlockCreateRequest;
 pub(crate) struct ProgramSelection(Arc<Mutex<Option<Option<String>>>>);
 
 impl ProgramSelection {
-    #[allow(dead_code)] // The CLI consumes observations; the library only produces them.
     pub(crate) fn observed(&self) -> Option<Option<String>> {
         self.0
             .lock()
@@ -60,16 +59,9 @@ impl BridgeClient {
         self
     }
 
-    #[allow(dead_code)] // Shared by the binary's import/save/batch workflows.
     pub(crate) fn with_selection(mut self, selection: ProgramSelection) -> Self {
         self.selection = selection;
         self
-    }
-
-    /// Get the port this client connects to.
-    #[allow(dead_code)]
-    pub fn port(&self) -> u16 {
-        self.port
     }
 
     /// Check if bridge is responding.
@@ -89,14 +81,8 @@ impl BridgeClient {
         }
     }
 
-    /// Drain accepted jobs and confirm the final save before shutdown.
-    #[allow(dead_code)] // Public library API; CLI shutdown uses a shared deadline.
-    pub fn shutdown(&self) -> Result<()> {
-        self.send_command("shutdown_wait", None)?;
-        Ok(())
-    }
-
-    /// Shutdown using the lifecycle caller's remaining total time budget.
+    /// Drain accepted jobs and confirm the final save within the lifecycle
+    /// caller's remaining total time budget.
     pub fn shutdown_with_deadline(&self, deadline: Option<Instant>) -> Result<()> {
         self.send_command_with_deadline("shutdown_wait", None, deadline)?;
         Ok(())

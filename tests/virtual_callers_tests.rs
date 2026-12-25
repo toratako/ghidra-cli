@@ -30,6 +30,7 @@ fn harness() -> &'static common::DaemonTestHarness {
                 loader: Some("BinaryLoader".to_owned()),
                 ..Default::default()
             },
+            None,
         )
         .expect("import minimal bootstrap for native fixture scripts")
         .program;

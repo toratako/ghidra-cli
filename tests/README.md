@@ -37,7 +37,7 @@ explicitly. `cargo test -p xtask` checks the developer tasks without Ghidra; see
 For a targeted run:
 
 ```bash
-cargo test --lib --bin ghidra-cli
+cargo test --lib
 cargo test --test daemon_tests
 # These suites do not require Ghidra or a JDK installation:
 cargo test --test e2e --test output_format_integration --test routing_tests --test harness_tests
@@ -48,7 +48,7 @@ missing-installation failures and project-file preservation belong to
 `output_format_integration`. Successful project deletion requires Ghidra's lock
 API and belongs to `project_tests`.
 
-CI unit coverage runs both `--lib` and `--bin ghidra-cli`, the `xtask`
+CI unit coverage runs `--lib`, the `xtask`
 tests, and the generated command tree check on Linux, Windows, and macOS 26 ARM64.
 See [the test workflow](../.github/workflows/test.yml) for suite groupings.
 

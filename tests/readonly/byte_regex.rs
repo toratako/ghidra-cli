@@ -19,7 +19,7 @@ fn test_find_bytes_regex_native_matching_and_boundaries() {
         .unwrap();
     client.open_program(&name).unwrap();
     let checked = std::panic::catch_unwind(|| {
-        let search = |pattern: &str| client.find_bytes_regex_with_limit(pattern, None).unwrap();
+        let search = |pattern: &str| client.find_bytes_regex(pattern, None).unwrap();
         let locations = |result: &Value| -> Vec<(u64, u64)> {
             assert_eq!(result["count"], result["results"].as_array().unwrap().len());
             result["results"]
@@ -47,7 +47,7 @@ fn test_find_bytes_regex_native_matching_and_boundaries() {
         );
         assert_eq!(locations(&search(r"\x00")), [(0x1003, 1)]);
         assert_eq!(locations(&search("aa")), [(0x2000, 2), (0x2002, 2)]);
-        assert_eq!(client.find_bytes("6161").unwrap()["count"], 4);
+        assert_eq!(client.find_bytes("6161", None).unwrap()["count"], 4);
         assert_eq!(search("Password|TOKEN")["count"], 2);
         assert_eq!(search("password")["count"], 0);
         assert_eq!(search("(?i)token")["count"], 2);
@@ -70,9 +70,7 @@ fn test_find_bytes_regex_native_matching_and_boundaries() {
             ("(?=Password)", "zero-length match"),
             ("^", "zero-length match"),
         ] {
-            let error = client
-                .find_bytes_regex_with_limit(pattern, None)
-                .unwrap_err();
+            let error = client.find_bytes_regex(pattern, None).unwrap_err();
             assert!(error.to_string().contains(message), "{pattern}: {error}");
         }
         assert!(client
@@ -84,9 +82,7 @@ fn test_find_bytes_regex_native_matching_and_boundaries() {
             "failed searches must not poison the next request"
         );
         assert_eq!(
-            client
-                .find_bytes_regex_with_limit(pattern, Some(1))
-                .unwrap()["results"],
+            client.find_bytes_regex(pattern, Some(1)).unwrap()["results"],
             json!([found["results"][0]])
         );
 

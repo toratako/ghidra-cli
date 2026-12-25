@@ -39,7 +39,7 @@ pub(super) fn execute(
                 "limit": list_limit,
             })),
         ),
-        FindCommands::String(args) => client.find_string_page(
+        FindCommands::String(args) => client.find_string(
             &args.pattern,
             list_limit,
             fetch.filter.clone(),
@@ -47,14 +47,12 @@ pub(super) fn execute(
         ),
         FindCommands::Bytes(args) => {
             if args.regex {
-                client.find_bytes_regex_with_limit(&args.hex, list_limit)
+                client.find_bytes_regex(&args.hex, list_limit)
             } else {
-                client.find_bytes_with_limit(&args.hex, list_limit)
+                client.find_bytes(&args.hex, list_limit)
             }
         }
-        FindCommands::Text(args) => {
-            client.find_text_with_limit(&args.text, &args.encoding, list_limit)
-        }
+        FindCommands::Text(args) => client.find_text(&args.text, &args.encoding, list_limit),
         FindCommands::Instruction(args) => client.find_instruction(
             &args.pattern,
             args.start.as_deref(),

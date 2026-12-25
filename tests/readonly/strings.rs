@@ -26,8 +26,14 @@ fn unsupported_string_charsets_do_not_become_values() {
             expected
         );
         assert_eq!(client.stats().unwrap()["stats"]["strings"], 2);
-        assert_eq!(client.find_string("").unwrap()["results"], expected);
-        assert_eq!(client.find_string("??...").unwrap()["count"], 1);
+        assert_eq!(
+            client.find_string("", None, None, None).unwrap()["results"],
+            expected
+        );
+        assert_eq!(
+            client.find_string("??...", None, None, None).unwrap()["count"],
+            1
+        );
         let references = client.string_refs("live".into()).unwrap();
         assert_eq!(references["count"], 1, "{references}");
         assert_eq!(references["results"][0]["string_value"], "live");
@@ -65,7 +71,10 @@ fn unreadable_pascal_extent_does_not_abort_string_reference_search() {
             client.list_strings(None, None, None).unwrap()["strings"],
             expected
         );
-        assert_eq!(client.find_string("").unwrap()["results"], expected);
+        assert_eq!(
+            client.find_string("", None, None, None).unwrap()["results"],
+            expected
+        );
         let references = client.string_refs("live".into()).unwrap();
         assert_eq!(references["count"], 1, "{references}");
         assert_eq!(references["results"][0]["string_value"], "live");
@@ -103,7 +112,7 @@ fn string_refs_include_interior_destinations_and_report_byte_offsets() {
                 false,
             )
             .unwrap();
-        let found = client.find_string("suffix").unwrap();
+        let found = client.find_string("suffix", None, None, None).unwrap();
         assert_eq!(found["count"], 2);
         let references = client.string_refs("suffix".into()).unwrap();
         let mut expected = Vec::new();
@@ -176,7 +185,7 @@ fn defined_strings_share_lengths_and_page_after_both_predicates() {
     client.open_program(&name).unwrap();
     let checked = std::panic::catch_unwind(|| {
         let listed = client.list_strings(None, None, None).unwrap();
-        let found = client.find_string("").unwrap();
+        let found = client.find_string("", None, None, None).unwrap();
         assert_eq!(listed["strings"], found["results"]);
         let rows = listed["strings"].as_array().unwrap();
         assert_eq!(rows.len(), values.len() * 2);
@@ -214,7 +223,7 @@ fn defined_strings_share_lengths_and_page_after_both_predicates() {
                     .cloned()
                     .collect();
                 let page = client
-                    .find_string_page(pattern, Some(limit), Some(filter.into()), Some(offset))
+                    .find_string(pattern, Some(limit), Some(filter.into()), Some(offset))
                     .unwrap();
                 assert_eq!(
                     page["results"],
@@ -310,12 +319,12 @@ fn defined_strings_and_references_include_nested_structures_and_arrays() {
             json!(expected)
         );
         assert_eq!(
-            client.find_string("NEST").unwrap()["results"],
+            client.find_string("NEST", None, None, None).unwrap()["results"],
             json!(expected)
         );
         assert_eq!(client.stats().unwrap()["stats"]["strings"], 3);
         let page = client
-            .find_string_page("nest", Some(1), Some("_".into()), Some(1))
+            .find_string("nest", Some(1), Some("_".into()), Some(1))
             .unwrap();
         assert_eq!(page["results"], json!([expected[1]]));
         let refs = client.string_refs("nest".into()).unwrap();
@@ -359,7 +368,10 @@ fn sparse_strings_avoid_whole_object_reads_and_cancel_inside_native_traversal() 
             client.list_strings(None, None, None).unwrap()["strings"],
             expected
         );
-        assert_eq!(client.find_string("").unwrap()["results"], expected);
+        assert_eq!(
+            client.find_string("", None, None, None).unwrap()["results"],
+            expected
+        );
         let references = client.string_refs("live".into()).unwrap();
         assert_eq!(references["count"], 1);
         assert_eq!(references["results"][0]["to"], "0x00010002");
@@ -424,7 +436,7 @@ fn sparse_strings_avoid_whole_object_reads_and_cancel_inside_native_traversal() 
                 "cancelled"
             );
             assert_eq!(
-                client.find_string_with_limit("live", Some(1)).unwrap()["count"],
+                client.find_string("live", Some(1), None, None).unwrap()["count"],
                 1
             );
         }

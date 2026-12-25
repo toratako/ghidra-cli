@@ -547,6 +547,7 @@ fn import_resolves_project_parent_without_changing_filesystem_target() {
         &raw,
         &installation,
         &options,
+        None,
     )
     .unwrap();
     assert_eq!(receipt.program, "resolved-parent");

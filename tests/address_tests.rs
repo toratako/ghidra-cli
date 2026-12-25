@@ -31,6 +31,7 @@ fn explicit_addresses_and_exact_names_preserve_targets() {
             loader_options: vec![("baseAddr".into(), "0x1000".into())],
             ..Default::default()
         },
+        None,
     )
     .expect("import address fixture")
     .program;

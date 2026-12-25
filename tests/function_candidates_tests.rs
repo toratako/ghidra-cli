@@ -30,6 +30,7 @@ fn fixture(language: &str, check: impl FnOnce(&common::DaemonTestHarness, &str))
             loader_options: vec![("baseAddr".to_owned(), "0x1000".to_owned())],
             ..Default::default()
         },
+        None,
     )
     .expect("import isolated raw function-candidate fixture")
     .program;

@@ -30,6 +30,7 @@ fn fixture(language: &str, bytes: &[u8], check: impl FnOnce(&common::DaemonTestH
             loader_options: vec![("baseAddr".to_owned(), "0x1000".to_owned())],
             ..Default::default()
         },
+        None,
     )
     .expect("import raw flow fixture")
     .program;

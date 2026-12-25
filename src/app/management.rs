@@ -102,7 +102,7 @@ fn start_bridge_result(
         project_path.display()
     ));
 
-    let port = bridge::ensure_bridge_running(project_path, installation, mode)?;
+    let port = bridge::start_bridge(project_path, installation, mode, None)?;
 
     Ok(
         json!({"state": "running", "project": project_path, "port": port,

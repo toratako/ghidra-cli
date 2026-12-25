@@ -55,6 +55,7 @@ fn check_raw_layout(language: &str, pointer_size: usize, big_endian: bool) {
             loader_options: vec![("baseAddr".to_owned(), "0x1000".to_owned())],
             ..Default::default()
         },
+        None,
     )
     .expect("import raw vtable fixture")
     .program;
@@ -360,6 +361,7 @@ fn with_compiled_layout(
         &binary,
         &installation,
         &OneShotImportOptions::default(),
+        None,
     )
     .expect("import compiler-produced C++ object")
     .program;

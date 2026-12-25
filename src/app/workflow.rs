@@ -213,12 +213,8 @@ fn execute_single(
         };
 
         output.progress("Starting Ghidra bridge...");
-        let port = bridge::start_bridge_with_java(
-            project_path,
-            &installation,
-            mode,
-            cli.java_home.as_deref(),
-        )?;
+        let port =
+            bridge::start_bridge(project_path, &installation, mode, cli.java_home.as_deref())?;
         output.progress("Bridge ready.");
         connect_program_bridge(port)?
     };

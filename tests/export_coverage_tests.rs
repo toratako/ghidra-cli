@@ -37,6 +37,7 @@ fn export_reports_artifacts_and_format_limits() {
             loader_options: vec![("baseAddr".to_owned(), "0x1000".to_owned())],
             ..Default::default()
         },
+        None,
     )
     .expect("import raw export fixture")
     .program;
@@ -221,6 +222,7 @@ fn failed_export_preserves_existing_output() {
             loader_options: vec![("baseAddr".to_owned(), "0x1000".to_owned())],
             ..Default::default()
         },
+        None,
     )
     .unwrap()
     .program;

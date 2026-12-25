@@ -39,12 +39,13 @@ impl DaemonTestHarness {
         // Start the bridge directly via bridge API (not CLI subprocess).
         // This gives us detailed error messages from Ghidra in the Err value.
         let started = std::time::Instant::now();
-        let port = ghidra_cli::ghidra::bridge::ensure_bridge_running(
+        let port = ghidra_cli::ghidra::bridge::start_bridge(
             &project_path,
             &installation,
             ghidra_cli::ghidra::bridge::BridgeStartMode::Process {
                 program_name: program.to_string(),
             },
+            None,
         )?;
 
         eprintln!(

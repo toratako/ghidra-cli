@@ -260,6 +260,7 @@ fn variable_selection_rejects_identical_program_in_another_project() {
             loader: Some("BinaryLoader".into()),
             ..Default::default()
         },
+        None,
     )
     .unwrap()
     .program;

@@ -69,6 +69,7 @@ fn stack_purge_changes_caller_interpretation_and_persists_without_convention_edi
             loader_options: vec![("baseAddr".to_owned(), "0x1000".to_owned())],
             ..Default::default()
         },
+        None,
     )
     .expect("import raw stack-purge fixture")
     .program;

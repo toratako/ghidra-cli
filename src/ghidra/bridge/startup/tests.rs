@@ -42,6 +42,7 @@ fn startup_rejects_native_project_name_rewrites_before_launch() {
         &requested,
         &unavailable_installation(root.path()),
         BridgeStartMode::Project,
+        None,
     )
     .unwrap_err();
 
@@ -73,6 +74,7 @@ fn startup_rejects_native_project_location_rewrites_after_resolving_symlinks() {
             project,
             &unavailable_installation(root.path()),
             BridgeStartMode::Project,
+            None,
         )
         .unwrap_err();
         assert!(

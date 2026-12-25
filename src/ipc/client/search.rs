@@ -40,21 +40,8 @@ impl BridgeClient {
         self.send_command("string_refs", Some(json!({"pattern": pattern})))
     }
 
-    #[allow(dead_code)] // Public library API; CLI uses the planned fetch limit.
-    pub fn find_string(&self, pattern: &str) -> Result<serde_json::Value> {
-        self.find_string_with_limit(pattern, None)
-    }
-
-    pub fn find_string_with_limit(
-        &self,
-        pattern: &str,
-        limit: Option<usize>,
-    ) -> Result<serde_json::Value> {
-        self.find_string_page(pattern, limit, None, None)
-    }
-
     /// Find defined strings, applying both contains predicates before offset/limit.
-    pub fn find_string_page(
+    pub fn find_string(
         &self,
         pattern: &str,
         limit: Option<usize>,
@@ -67,12 +54,7 @@ impl BridgeClient {
         )
     }
 
-    #[allow(dead_code)] // Public library API; CLI uses the planned fetch limit.
-    pub fn find_text(&self, text: &str, encoding: &str) -> Result<serde_json::Value> {
-        self.find_text_with_limit(text, encoding, None)
-    }
-
-    pub fn find_text_with_limit(
+    pub fn find_text(
         &self,
         text: &str,
         encoding: &str,
@@ -84,21 +66,12 @@ impl BridgeClient {
         )
     }
 
-    #[allow(dead_code)] // Public library API; CLI uses the planned fetch limit.
-    pub fn find_bytes(&self, hex: &str) -> Result<serde_json::Value> {
-        self.find_bytes_with_limit(hex, None)
-    }
-
-    pub fn find_bytes_with_limit(
-        &self,
-        hex: &str,
-        limit: Option<usize>,
-    ) -> Result<serde_json::Value> {
+    pub fn find_bytes(&self, hex: &str, limit: Option<usize>) -> Result<serde_json::Value> {
         self.send_command("find_bytes", Some(json!({"hex": hex, "limit": limit})))
     }
 
     /// Search program memory using Ghidra's native byte regular expressions.
-    pub fn find_bytes_regex_with_limit(
+    pub fn find_bytes_regex(
         &self,
         pattern: &str,
         limit: Option<usize>,

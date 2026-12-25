@@ -56,6 +56,7 @@ fn fixture(
             loader_options: vec![("baseAddr".to_owned(), "0x1000".to_owned())],
             ..Default::default()
         },
+        None,
     )
     .expect("import raw address tables")
     .program;

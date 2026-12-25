@@ -50,7 +50,7 @@ distribution, and exercises the same runtime through `GHIDRA_JAR`.
 
 ## Startup and import
 
-`ensure_bridge_running()` holds the startup lock across liveness recheck,
+`start_bridge()` holds the startup lock across liveness recheck,
 stale-file cleanup, and `startup::start_bridge()`. Startup owns the child and
 output readers until readiness or completed failure cleanup. After readiness, a
 detached waiter reaps the child when it exits; stopping a running bridge waits for

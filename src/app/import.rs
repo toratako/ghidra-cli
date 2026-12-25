@@ -72,7 +72,7 @@ fn run_import_steps(
         } else {
             "unknown"
         };
-        let receipt: bridge::OneShotImportReceipt = bridge::import_oneshot_with_java(
+        let receipt: bridge::OneShotImportReceipt = bridge::import_oneshot(
             project_path,
             &binary_path,
             installation,
@@ -90,7 +90,7 @@ fn run_import_steps(
         progress.program = Some(name.clone());
         progress.stage = "bridge.start";
         output.progress("Import saved. Starting Ghidra bridge...");
-        let port = bridge::start_bridge_with_java(
+        let port = bridge::start_bridge(
             project_path,
             installation,
             BridgeStartMode::Process {
@@ -107,7 +107,7 @@ fn run_import_steps(
         let client = if let Some(port) = running {
             super::connect_program_bridge(port)?
         } else {
-            super::connect_program_bridge(bridge::start_bridge_with_java(
+            super::connect_program_bridge(bridge::start_bridge(
                 project_path,
                 installation,
                 BridgeStartMode::Project,

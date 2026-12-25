@@ -147,11 +147,13 @@ fn test_search_limits_and_client_defaults_on_complete_results() {
         }
         // Library calls stay unlimited unless their caller supplies a cap.
         for data in [
-            client.find_string("DEFINED_NEEDLE_").unwrap(),
-            client.find_text("CAP_NEEDLE_", "utf-8").unwrap(),
-            client.find_bytes(bytes).unwrap(),
             client
-                .find_bytes_regex_with_limit("CAP_NEEDLE_[0-9]{3}", None)
+                .find_string("DEFINED_NEEDLE_", None, None, None)
+                .unwrap(),
+            client.find_text("CAP_NEEDLE_", "utf-8", None).unwrap(),
+            client.find_bytes(bytes, None).unwrap(),
+            client
+                .find_bytes_regex("CAP_NEEDLE_[0-9]{3}", None)
                 .unwrap(),
         ] {
             assert_eq!(data["count"], 160);
@@ -159,15 +161,13 @@ fn test_search_limits_and_client_defaults_on_complete_results() {
         }
         for data in [
             client
-                .find_string_with_limit("DEFINED_NEEDLE_", Some(120))
+                .find_string("DEFINED_NEEDLE_", Some(120), None, None)
                 .unwrap(),
-            client.find_bytes_with_limit(bytes, Some(120)).unwrap(),
+            client.find_bytes(bytes, Some(120)).unwrap(),
             client
-                .find_bytes_regex_with_limit("CAP_NEEDLE_[0-9]{3}", Some(120))
+                .find_bytes_regex("CAP_NEEDLE_[0-9]{3}", Some(120))
                 .unwrap(),
-            client
-                .find_text_with_limit("CAP_NEEDLE_", "utf-8", Some(120))
-                .unwrap(),
+            client.find_text("CAP_NEEDLE_", "utf-8", Some(120)).unwrap(),
         ] {
             assert_eq!(data["count"], 120);
             assert_eq!(data["results"].as_array().unwrap().len(), 120);
@@ -266,20 +266,13 @@ fn test_search_limits_and_client_defaults_on_complete_results() {
                 client.job_status(Some(&id)).unwrap()["job"]["state"],
                 "cancelled"
             );
+            assert_eq!(client.find_bytes("0000", Some(2)).unwrap()["count"], 2);
             assert_eq!(
-                client.find_bytes_with_limit("0000", Some(2)).unwrap()["count"],
+                client.find_bytes_regex(r"\x00\x00", Some(2)).unwrap()["count"],
                 2
             );
             assert_eq!(
-                client
-                    .find_bytes_regex_with_limit(r"\x00\x00", Some(2))
-                    .unwrap()["count"],
-                2
-            );
-            assert_eq!(
-                client
-                    .find_text_with_limit("\0\0", "utf-8", Some(2))
-                    .unwrap()["count"],
+                client.find_text("\0\0", "utf-8", Some(2)).unwrap()["count"],
                 2
             );
         }

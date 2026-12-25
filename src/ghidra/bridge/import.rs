@@ -45,17 +45,7 @@ pub struct OneShotImportReceipt {
 /// Load with the requested name/options, analyze, save, release, and exit before
 /// returning the saved program and loader diagnostics. A private JSON receipt confirms script success;
 /// a zero headless exit status alone does not establish that the script succeeded.
-#[allow(dead_code)] // Public library entry point; the CLI carries per-command Java selection.
 pub fn import_oneshot(
-    project_path: &Path,
-    binary_path: &Path,
-    installation: &Installation,
-    options: &OneShotImportOptions,
-) -> Result<OneShotImportReceipt> {
-    import_oneshot_with_java(project_path, binary_path, installation, options, None)
-}
-
-pub(crate) fn import_oneshot_with_java(
     project_path: &Path,
     binary_path: &Path,
     installation: &Installation,
@@ -285,6 +275,7 @@ mod tests {
             &binary,
             &unavailable_installation(work.path()),
             &OneShotImportOptions::default(),
+            None,
         )
         .unwrap_err();
         assert!(error.to_string().contains("UTF-8"), "{error:#}");

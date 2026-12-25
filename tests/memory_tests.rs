@@ -92,6 +92,7 @@ fn check_pointer_layout(language: &str, pointer_size: usize, big_endian: bool, h
             loader_options: vec![("baseAddr".to_owned(), "0x1000".to_owned())],
             ..Default::default()
         },
+        None,
     )
     .expect("import raw pointer fixture")
     .program;
@@ -346,6 +347,7 @@ fn memory_read_resolves_deep_self_mappings_without_native_recursion() {
             loader_options: vec![("baseAddr".to_owned(), "0x1000".to_owned())],
             ..Default::default()
         },
+        None,
     )
     .unwrap()
     .program;
@@ -434,6 +436,7 @@ fn memory_read_keeps_the_initialized_prefix_of_partially_backed_mappings() {
             loader_options: vec![("baseAddr".to_owned(), "0x1000".to_owned())],
             ..Default::default()
         },
+        None,
     )
     .unwrap()
     .program;
@@ -467,12 +470,12 @@ fn memory_read_keeps_the_initialized_prefix_of_partially_backed_mappings() {
     let strings = client.list_strings(None, None, None).unwrap();
     assert_eq!(strings["strings"][0]["value"], "Z".repeat(16), "{strings}");
     assert_eq!(
-        client.find_string("ZZ").unwrap()["results"],
+        client.find_string("ZZ", None, None, None).unwrap()["results"],
         strings["strings"]
     );
-    let bytes = client.find_bytes("5a5a").unwrap();
-    let text = client.find_text("ZZ", "ascii").unwrap();
-    let regex = client.find_bytes_regex_with_limit("ZZ", None).unwrap();
+    let bytes = client.find_bytes("5a5a", None).unwrap();
+    let text = client.find_text("ZZ", "ascii", None).unwrap();
+    let regex = client.find_bytes_regex("ZZ", None).unwrap();
     assert_eq!((bytes["count"].clone(), text["count"].clone(), regex["count"].clone()),
         (json!(45), json!(45), json!(24)),
         "all searches must include each readable nested alias: bytes={bytes}, text={text}, regex={regex}");
@@ -491,10 +494,8 @@ fn memory_read_keeps_the_initialized_prefix_of_partially_backed_mappings() {
             .collect::<Vec<_>>()
     );
     for result in [
-        client.find_bytes("12345678").unwrap(),
-        client
-            .find_bytes_regex_with_limit(r"\x12\x34\x56\x78", None)
-            .unwrap(),
+        client.find_bytes("12345678", None).unwrap(),
+        client.find_bytes_regex(r"\x12\x34\x56\x78", None).unwrap(),
     ] {
         let addresses = result["results"]
             .as_array()
@@ -521,13 +522,11 @@ fn memory_read_keeps_the_initialized_prefix_of_partially_backed_mappings() {
         ])
     );
     assert_eq!(
-        client.find_bytes("cafe").unwrap()["results"],
+        client.find_bytes("cafe", None).unwrap()["results"],
         json!([{"address": "0x00040000"}])
     );
     assert_eq!(
-        client
-            .find_bytes_regex_with_limit(r"\xca\xfe", None)
-            .unwrap()["results"],
+        client.find_bytes_regex(r"\xca\xfe", None).unwrap()["results"],
         json!([{"address": "0x00040000", "byte_length": 2}])
     );
     assert_eq!(pointer_program_state(&client), before);
@@ -546,12 +545,9 @@ fn memory_read_keeps_the_initialized_prefix_of_partially_backed_mappings() {
     }
     client.program_close().unwrap();
     client.open_program(&program).unwrap();
-    assert_eq!(client.find_bytes("5a5a").unwrap(), bytes);
-    assert_eq!(client.find_text("ZZ", "ascii").unwrap(), text);
-    assert_eq!(
-        client.find_bytes_regex_with_limit("ZZ", None).unwrap(),
-        regex
-    );
+    assert_eq!(client.find_bytes("5a5a", None).unwrap(), bytes);
+    assert_eq!(client.find_text("ZZ", "ascii", None).unwrap(), text);
+    assert_eq!(client.find_bytes_regex("ZZ", None).unwrap(), regex);
     assert_eq!(
         client
             .send_command("data_read", Some(json!({"target": "0x1800"})))
@@ -589,6 +585,7 @@ fn mapped_address_tables_and_instruction_bytes_use_readable_ranges() {
             loader_options: vec![("baseAddr".to_owned(), "0x1000".to_owned())],
             ..Default::default()
         },
+        None,
     )
     .unwrap()
     .program;
@@ -717,6 +714,7 @@ fn memory_sources_preserve_imported_bytes_and_file_mapping_boundaries() {
             loader_options: vec![("baseAddr".to_owned(), "0x1000".to_owned())],
             ..Default::default()
         },
+        None,
     )
     .unwrap()
     .program;

@@ -167,7 +167,7 @@ fn official_jar_runs_detached_with_native_tools_and_durable_project_operations()
         "{decompiled}"
     );
     let found = client
-        .find_bytes_regex_with_limit("super_secret_key_[0-9]+", None)
+        .find_bytes_regex("super_secret_key_[0-9]+", None)
         .unwrap();
     assert!(found["count"].as_u64().unwrap() > 0, "{found}");
 

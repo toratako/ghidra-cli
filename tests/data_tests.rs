@@ -114,6 +114,7 @@ fn applied_data_values_and_bounded_traversal() {
             loader_options: vec![("baseAddr".to_owned(), "0x1000".to_owned())],
             ..Default::default()
         },
+        None,
     )
     .expect("import raw data fixture")
     .program;

@@ -22,17 +22,8 @@ mod import;
 mod sources;
 mod startup;
 pub use headless::compile_check;
-#[allow(unused_imports)] // The CLI preflights restart with the launcher's JDK policy.
 pub(crate) use headless::resolve_launch_jdk;
-#[allow(unused_imports)]
-// Public library entry point; the CLI supplies per-command Java selection.
-pub use import::import_oneshot;
-#[allow(unused_imports)] // The CLI carries batch-scoped Java selection to imports.
-pub(crate) use import::import_oneshot_with_java;
-// This type is part of the library's import receipt API; the CLI reads it through the receipt.
-#[allow(unused_imports)]
-pub use import::LoaderDiagnostics;
-pub use import::{OneShotImportOptions, OneShotImportReceipt};
+pub use import::{import_oneshot, LoaderDiagnostics, OneShotImportOptions, OneShotImportReceipt};
 
 /// Which program, if any, the bridge opens before reporting readiness.
 pub enum BridgeStartMode {
@@ -236,7 +227,6 @@ pub fn is_pid_alive(pid: u32) -> bool {
 }
 
 /// Clean up discovery for a confirmed dead process under the lifecycle lock.
-#[allow(dead_code)] // Public library recovery API; the CLI uses locked internal cleanup.
 pub fn cleanup_stale_files(project_path: &Path) -> Result<()> {
     let _lock = acquire_startup_lock(project_path)?;
     cleanup_stale_files_locked(project_path)
@@ -374,27 +364,12 @@ pub fn is_bridge_running(project_path: &Path) -> Option<u16> {
 /// Ensure a bridge is running for the given project.
 /// Returns the port number to connect to.
 ///
+/// Start the project's bridge, or return the one already running.
+///
 /// Safe for concurrent callers: uses a per-project startup lock so that
 /// only one process spawns analyzeHeadless. The others wait and reuse the
 /// bridge that the winner started.
-pub fn ensure_bridge_running(
-    project_path: &Path,
-    installation: &Installation,
-    mode: BridgeStartMode,
-) -> Result<u16> {
-    start_bridge(project_path, installation, mode)
-}
-
-/// Explicit startup shares the same lifecycle lock and recovery checks.
 pub fn start_bridge(
-    project_path: &Path,
-    installation: &Installation,
-    mode: BridgeStartMode,
-) -> Result<u16> {
-    start_bridge_with_java(project_path, installation, mode, None)
-}
-
-pub(crate) fn start_bridge_with_java(
     project_path: &Path,
     installation: &Installation,
     mode: BridgeStartMode,
