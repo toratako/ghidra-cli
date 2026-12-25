@@ -299,7 +299,7 @@ mod tests {
     fn lists_preserve_context_and_page_after_projection_and_pushed_offset() {
         let plan = QueryPlan::new(
             Some(Query {
-                fields: Some(FieldSelector::include(vec!["name".into()])),
+                fields: Some(FieldSelector::Include(vec!["name".into()])),
                 offset: Some(4),
                 limit: Some(1),
                 ..Query::default()
@@ -373,7 +373,7 @@ mod tests {
             "edge_count": 3
         });
         let query = Query {
-            fields: Some(FieldSelector::include(vec!["name".into()])),
+            fields: Some(FieldSelector::Include(vec!["name".into()])),
             offset: Some(1),
             limit: Some(1),
             ..Query::default()

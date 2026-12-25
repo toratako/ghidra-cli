@@ -103,18 +103,17 @@ impl Query {
         selector: &FieldSelector,
     ) -> Result<Vec<JsonValue>> {
         for item in &mut data {
-            if let JsonValue::Object(map) = item {
-                if let Some(include) = &selector.include {
-                    let mut selected = serde_json::Map::new();
-                    for field in include {
-                        if let Some(value) = map.remove(field) {
-                            selected.insert(field.clone(), value);
-                        }
-                    }
-                    *map = selected;
-                } else if selector.exclude.is_some() {
-                    map.retain(|key, _| selector.keeps(key));
+            let JsonValue::Object(map) = item else {
+                continue;
+            };
+            match selector {
+                FieldSelector::Include(fields) => {
+                    *map = fields
+                        .iter()
+                        .filter_map(|field| map.remove_entry(field))
+                        .collect();
                 }
+                FieldSelector::Exclude(_) => map.retain(|key, _| selector.keeps(key)),
             }
         }
 
@@ -225,56 +224,29 @@ fn sort_value_kind(value: Option<&JsonValue>) -> u8 {
     }
 }
 
-pub struct FieldSelector {
-    pub include: Option<Vec<String>>,
-    pub exclude: Option<Vec<String>>,
+pub enum FieldSelector {
+    Include(Vec<String>),
+    Exclude(Vec<String>),
 }
 
 impl FieldSelector {
     pub(crate) fn keeps(&self, field: &str) -> bool {
-        if let Some(include) = &self.include {
-            include.iter().any(|name| name == field)
-        } else if let Some(exclude) = &self.exclude {
-            !exclude.iter().any(|name| name == field)
-        } else {
-            true
-        }
-    }
-
-    pub fn include(fields: Vec<String>) -> Self {
-        Self {
-            include: Some(fields),
-            exclude: None,
-        }
-    }
-
-    pub fn exclude(fields: Vec<String>) -> Self {
-        Self {
-            include: None,
-            exclude: Some(fields),
+        match self {
+            Self::Include(fields) => fields.iter().any(|name| name == field),
+            Self::Exclude(fields) => !fields.iter().any(|name| name == field),
         }
     }
 
     pub fn from_options(include: Option<&str>, exclude: Option<&str>) -> Result<Option<Self>> {
-        let (input, excluding) = match (include, exclude) {
-            (Some(_), Some(_)) => {
-                return Err(GhidraError::InvalidFormat(
-                    "--fields and --exclude-fields cannot be combined".into(),
-                ));
-            }
-            (Some(input), None) => (input, false),
-            (None, Some(input)) => (input, true),
-            (None, None) => return Ok(None),
-        };
-        let fields = input
-            .split(',')
-            .map(|field| field.trim().to_string())
-            .collect();
-        Ok(Some(if excluding {
-            Self::exclude(fields)
-        } else {
-            Self::include(fields)
-        }))
+        let names = |input: &str| input.split(',').map(|name| name.trim().into()).collect();
+        match (include, exclude) {
+            (Some(_), Some(_)) => Err(GhidraError::InvalidFormat(
+                "--fields and --exclude-fields cannot be combined".into(),
+            )),
+            (Some(input), None) => Ok(Some(Self::Include(names(input)))),
+            (None, Some(input)) => Ok(Some(Self::Exclude(names(input)))),
+            (None, None) => Ok(None),
+        }
     }
 }
 
@@ -335,7 +307,7 @@ mod tests {
         let query = Query {
             sort: Some(SortKey::parse("-no_return,name")),
             limit: Some(1),
-            fields: Some(FieldSelector::include(vec!["name".into()])),
+            fields: Some(FieldSelector::Include(vec!["name".into()])),
             ..Query::default()
         };
         let result = query
@@ -528,8 +500,8 @@ mod tests {
             null
         ]);
         for fields in [
-            FieldSelector::include(vec!["nested".into(), "nested".into(), "missing".into()]),
-            FieldSelector::exclude(vec!["name".into(), "ignored".into(), "missing".into()]),
+            FieldSelector::Include(vec!["nested".into(), "nested".into(), "missing".into()]),
+            FieldSelector::Exclude(vec!["name".into(), "ignored".into(), "missing".into()]),
         ] {
             let query = Query {
                 fields: Some(fields),

@@ -252,7 +252,7 @@ fn decompile_field_projection_controls_annotations_and_code_fallback() {
     let plain = query
         .select_fields(
             rows.clone(),
-            &FieldSelector::exclude(vec!["line_addresses".into()]),
+            &FieldSelector::Exclude(vec!["line_addresses".into()]),
         )
         .unwrap();
     for format in [OutputFormat::Compact, OutputFormat::Full, OutputFormat::C] {
@@ -261,7 +261,7 @@ fn decompile_field_projection_controls_annotations_and_code_fallback() {
         assert!(!output.contains("0x1004"));
     }
     let without_code = query
-        .select_fields(rows, &FieldSelector::exclude(vec!["code".into()]))
+        .select_fields(rows, &FieldSelector::Exclude(vec!["code".into()]))
         .unwrap();
     let output = format_rows(&without_code, OutputFormat::C).unwrap();
     assert_eq!(
