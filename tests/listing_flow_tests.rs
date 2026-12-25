@@ -312,6 +312,28 @@ fn flow_validates_native_targets_and_rolls_back_compound_native_failure() {
             }
             assert_eq!(get(&client, "0x1030"), jump, "{args}");
         }
+        // Direct clients see the bridge's own messages; the CLI rejects these spellings earlier.
+        for (args, message) in [
+            (
+                json!({"address":"0x1030", "fallthrough":"0x1035", "no_fallthrough":true}),
+                "fallthrough and no_fallthrough are mutually exclusive",
+            ),
+            (
+                json!({"address":"0x1030"}),
+                "Specify override, fallthrough, or no_fallthrough",
+            ),
+            // Override applicability is reported before the fallthrough target is resolved.
+            (
+                json!({"address":"0x1040", "override":"call", "fallthrough":"0x1031"}),
+                "Flow override requires a branch, call, or return at 0x00001040",
+            ),
+        ] {
+            let error = client
+                .send_command("listing_flow_set", Some(args.clone()))
+                .unwrap_err();
+            let error = error.downcast_ref::<BridgeCommandError>().unwrap();
+            assert_eq!(error.message, message, "{args}");
+        }
         let call = edit(&client, "set", "0x1030", json!({"override":"call"}));
         let self_branch = edit(&client, "set", "0x107a", json!({"override":"call"}));
         assert_eq!(self_branch["after"]["effective_flow"], "UNCONDITIONAL_CALL");

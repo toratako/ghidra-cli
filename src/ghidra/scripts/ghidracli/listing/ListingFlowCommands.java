@@ -20,6 +20,15 @@ import java.util.Objects;
 public final class ListingFlowCommands {
   private final ProgramSession session;
 
+  /** What a set request does to the saved fallthrough. */
+  private sealed interface Fallthrough {
+    record Keep() implements Fallthrough {}
+
+    record Suppress() implements Fallthrough {}
+
+    record To(Address target) implements Fallthrough {}
+  }
+
   public ListingFlowCommands(ProgramSession session) {
     this.session = session;
   }
@@ -34,12 +43,12 @@ public final class ListingFlowCommands {
     if (session.program() == null) return errorResult("No program loaded");
     Instruction instruction = requireInstruction(requireString(args, "address"));
     FlowOverride override = has(args, "override") ? requireOverride(args) : null;
-    boolean noFallthrough = booleanArg(args, "no_fallthrough");
-    boolean explicitFallthrough = has(args, "fallthrough");
-    if (explicitFallthrough && noFallthrough) {
+    boolean suppress = booleanArg(args, "no_fallthrough");
+    boolean redirect = has(args, "fallthrough");
+    if (redirect && suppress) {
       throw new IllegalArgumentException("fallthrough and no_fallthrough are mutually exclusive");
     }
-    if (override == null && !explicitFallthrough && !noFallthrough) {
+    if (override == null && !redirect && !suppress) {
       throw new IllegalArgumentException("Specify override, fallthrough, or no_fallthrough");
     }
     if (override != null && !InstructionFlow.hasRawTransfer(instruction)) {
@@ -47,14 +56,10 @@ public final class ListingFlowCommands {
           "Flow override requires a branch, call, or return at "
               + AddressCodec.format(instruction.getAddress()));
     }
-    Address fallthrough = null;
-    if (explicitFallthrough) {
-      fallthrough = requireInstruction(requireString(args, "fallthrough")).getAddress();
-      if (!instruction.getAddress().getAddressSpace().equals(fallthrough.getAddressSpace())) {
-        throw new IllegalArgumentException(
-            "fallthrough must be in the instruction's address space");
-      }
-    }
+    Fallthrough fallthrough =
+        redirect
+            ? new Fallthrough.To(fallthroughTarget(instruction, args))
+            : suppress ? new Fallthrough.Suppress() : new Fallthrough.Keep();
     JsonObject before = describe(instruction);
     boolean preservedFallthroughOverride = instruction.isFallThroughOverridden();
     Address preservedFallthrough = instruction.getFallThrough();
@@ -64,25 +69,17 @@ public final class ListingFlowCommands {
       throw new IllegalStateException("Ghidra did not retain the requested flow override");
     }
     session.monitor().checkCancelled();
-    if (explicitFallthrough) {
-      setFallthrough(instruction, fallthrough);
-    } else if (noFallthrough) {
-      instruction.setFallThrough(null);
-      // Ghidra normalizes a raw terminal instruction's null target to no override,
-      // even when a CALL override has introduced a fallthrough. Do not report a
-      // successful suppression that the native program cannot actually represent.
-      if (instruction.getFallThrough() != null || !instruction.isFallThroughOverridden()) {
-        throw new IllegalArgumentException(
-            "Ghidra cannot retain an explicit no-fallthrough "
-                + "override for this instruction (raw fallthrough is absent)");
-      }
-    }
-    if (!explicitFallthrough
-        && !noFallthrough
-        && (instruction.isFallThroughOverridden() != preservedFallthroughOverride
+    switch (fallthrough) {
+      case Fallthrough.To(Address target) -> setFallthrough(instruction, target);
+      case Fallthrough.Suppress() -> suppressFallthrough(instruction);
+      case Fallthrough.Keep() -> {
+        if (instruction.isFallThroughOverridden() != preservedFallthroughOverride
             || (preservedFallthroughOverride
-                && !Objects.equals(instruction.getFallThrough(), preservedFallthrough)))) {
-      throw new IllegalStateException("Ghidra did not preserve the existing fallthrough override");
+                && !Objects.equals(instruction.getFallThrough(), preservedFallthrough))) {
+          throw new IllegalStateException(
+              "Ghidra did not preserve the existing fallthrough override");
+        }
+      }
     }
     session.monitor().checkCancelled();
     return receipt(before, describe(instruction));
@@ -103,6 +100,26 @@ public final class ListingFlowCommands {
     if (fallthrough) instruction.clearFallThroughOverride();
     session.monitor().checkCancelled();
     return receipt(before, describe(instruction));
+  }
+
+  private Address fallthroughTarget(Instruction instruction, JsonObject args) {
+    Address target = requireInstruction(requireString(args, "fallthrough")).getAddress();
+    if (!instruction.getAddress().getAddressSpace().equals(target.getAddressSpace())) {
+      throw new IllegalArgumentException("fallthrough must be in the instruction's address space");
+    }
+    return target;
+  }
+
+  private static void suppressFallthrough(Instruction instruction) {
+    instruction.setFallThrough(null);
+    // Ghidra normalizes a raw terminal instruction's null target to no override,
+    // even when a CALL override has introduced a fallthrough. Do not report a
+    // successful suppression that the native program cannot actually represent.
+    if (instruction.getFallThrough() != null || !instruction.isFallThroughOverridden()) {
+      throw new IllegalArgumentException(
+          "Ghidra cannot retain an explicit no-fallthrough "
+              + "override for this instruction (raw fallthrough is absent)");
+    }
   }
 
   private void setFallthrough(Instruction instruction, Address target) {
