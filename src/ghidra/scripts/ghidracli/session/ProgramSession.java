@@ -474,7 +474,8 @@ public final class ProgramSession {
           // Restoring the selection is failure cleanup, even when
           // cancellation arrived during the refused deletion.
           open(file, TaskMonitor.DUMMY);
-        } catch (Exception reopenFailure) {
+        } catch (Exception | Error reopenFailure) {
+          if (reopenFailure instanceof Error error && JsonProtocol.isFatalError(error)) throw error;
           throw new IOException(
               JsonProtocol.errorMessage(failure)
                   + "; failed to reopen "

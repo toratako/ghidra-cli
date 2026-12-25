@@ -1270,6 +1270,7 @@ public class RequestTransactionProbe extends GhidraScript {
     finish.setAccessible(true);
     DomainFile file = real.getDomainFile();
     var consumers = real.getConsumerList();
+    boolean[] refuseReopen = new boolean[1];
     DomainFile target =
         (DomainFile)
             Proxy.newProxyInstance(
@@ -1278,6 +1279,8 @@ public class RequestTransactionProbe extends GhidraScript {
                 (proxy, method, args) -> {
                   if (method.getName().equals("delete"))
                     throw new AssertionError("injected native deletion failure");
+                  if (refuseReopen[0] && method.getName().equals("getDomainObject"))
+                    throw new AssertionError("injected native reopen failure");
                   return invoke(method, file, args);
                 });
     begin.invoke(session, false, "program_delete", null);
@@ -1300,6 +1303,22 @@ public class RequestTransactionProbe extends GhidraScript {
     check(file.exists(), "Failed deletion removed the Program file");
     success(command("comment_set", comment("after-deletion-failure", "PRE")));
     savedComment(CodeUnit.PRE_COMMENT, "after-deletion-failure");
+
+    refuseReopen[0] = true;
+    begin.invoke(session, false, "program_delete", null);
+    try {
+      delete.invoke(session, target);
+    } catch (InvocationTargetException failure) {
+      deletionFailure = failure.getCause();
+    } finally {
+      finish.invoke(session, false);
+    }
+    check(
+        deletionFailure.getMessage().contains("injected native deletion failure")
+            && deletionFailure.getMessage().contains("injected native reopen failure"),
+        "Reopen failure hid the deletion failure: " + deletionFailure);
+    type.getMethod("open", DomainFile.class).invoke(session, file);
+    check(selected == real, "The preserved Program could not be selected again");
   }
 
   private void testCancelledDeletionAfterSave() throws Exception {
