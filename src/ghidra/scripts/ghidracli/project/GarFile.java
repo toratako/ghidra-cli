@@ -206,6 +206,7 @@ final class GarFile {
     return total;
   }
 
+  /** Delete a tree if it exists, without following symlinks to unrelated directories. */
   static void removeTree(Path path) throws IOException {
     if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return;
     Files.walkFileTree(
