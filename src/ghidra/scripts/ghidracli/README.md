@@ -540,8 +540,6 @@ remain unavailable and exact integers are serialized as decimal strings.
 Export success
 requires completed file writes and a true Ghidra exporter result; exporter logs
 are included when it returns false. File outputs are outside Program transactions.
-`ProgramExportCommands` references `Exporter` directly so OSGi imports the exporter
-package even though concrete exporter names are selected dynamically.
 Success receipts include actual artifact sizes (including XML's sidecar), native
 exporter messages and format limitations, without inferring complete coverage.
 GZF packing first ends the non-atomic request transaction and saves through

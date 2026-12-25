@@ -7,7 +7,14 @@ import static ghidracli.protocol.JsonProtocol.getArgString;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import ghidra.app.util.exporter.AsciiExporter;
+import ghidra.app.util.exporter.BinaryExporter;
+import ghidra.app.util.exporter.CppExporter;
 import ghidra.app.util.exporter.Exporter;
+import ghidra.app.util.exporter.GzfExporter;
+import ghidra.app.util.exporter.HtmlExporter;
+import ghidra.app.util.exporter.IntelHexExporter;
+import ghidra.app.util.exporter.XmlExporter;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.task.TaskMonitor;
 import ghidracli.memory.MemoryReads;
@@ -19,9 +26,61 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 public final class ProgramExportCommands {
+  private static final String LISTING_LIMITATION =
+      "The output is a formatted listing, not a restorable program database.";
+
+  /** The formats Ghidra's exporters write, with what each one leaves out. */
+  private enum Format {
+    XML(
+        XmlExporter::new,
+        "Memory contents are stored in the companion .bytes artifact; keep it with the XML file."),
+    C(
+        CppExporter::new,
+        "Function bodies depend on successful decompilation; export success does not verify complete function coverage.",
+        "Global declarations describe referenced globals and do not preserve original data initializers. Use data read or memory read to inspect values.",
+        "Exporter messages do not include every decompiler diagnostic; inspect the generated C for diagnostic comments."),
+    BINARY(
+        BinaryExporter::new,
+        "Initialized memory ranges are concatenated without address gaps or metadata; this is not the original executable file layout."),
+    GZF(GzfExporter::new),
+    ASM(AsciiExporter::new, LISTING_LIMITATION),
+    HEX(
+        IntelHexExporter::new,
+        "Only initialized memory in the default address space is represented."),
+    HTML(HtmlExporter::new, LISTING_LIMITATION);
+
+    final Supplier<Exporter> exporter;
+    final List<String> limitations;
+
+    Format(Supplier<Exporter> exporter, String... limitations) {
+      this.exporter = exporter;
+      this.limitations = List.of(limitations);
+    }
+
+    String label() {
+      return name().toLowerCase(Locale.ROOT);
+    }
+
+    static Format parse(String name) {
+      for (Format format : values()) {
+        if (format.label().equals(name.toLowerCase(Locale.ROOT))) return format;
+      }
+      return null;
+    }
+
+    static String supported() {
+      return Arrays.stream(values()).map(Format::label).collect(Collectors.joining(", "));
+    }
+  }
+
   private final ProgramSession session;
 
   public ProgramExportCommands(ProgramSession session) {
@@ -33,80 +92,42 @@ public final class ProgramExportCommands {
       return errorResult("No program loaded");
     }
 
-    String exportFormat = getArgString(args, "format");
-    if (exportFormat == null || exportFormat.isEmpty()) {
+    String requestedFormat = getArgString(args, "format");
+    if (requestedFormat == null || requestedFormat.isEmpty()) {
       return errorResult("Export format required");
     }
     String outputPath = getArgString(args, "output");
+    Format format = Format.parse(requestedFormat);
+    if (format == null) {
+      return errorResult(
+          "Unsupported export format: "
+              + requestedFormat
+              + " (supported: "
+              + Format.supported()
+              + ")");
+    }
+    if (outputPath == null || outputPath.isEmpty()) {
+      return errorResult("Output path required for format: " + requestedFormat);
+    }
 
     try {
-      // Map short format codes to the concrete Ghidra Exporter classes.
-      // Instantiating the class directly avoids depending on a registry
-      // lookup API whose name has changed across Ghidra versions.
-      java.util.Map<String, String> classMap = new java.util.HashMap<>();
-      classMap.put("xml", "ghidra.app.util.exporter.XmlExporter");
-      classMap.put("c", "ghidra.app.util.exporter.CppExporter");
-      classMap.put("binary", "ghidra.app.util.exporter.BinaryExporter");
-      classMap.put("gzf", "ghidra.app.util.exporter.GzfExporter");
-      classMap.put("asm", "ghidra.app.util.exporter.AsciiExporter");
-      classMap.put("hex", "ghidra.app.util.exporter.IntelHexExporter");
-      classMap.put("html", "ghidra.app.util.exporter.HtmlExporter");
-
-      String className = classMap.get(exportFormat.toLowerCase(java.util.Locale.ROOT));
-      if (className == null) {
-        return errorResult(
-            "Unsupported export format: "
-                + exportFormat
-                + " (supported: xml, c, binary, gzf, asm, hex, html)");
-      }
-
-      if (outputPath == null || outputPath.isEmpty()) {
-        return errorResult("Output path required for format: " + exportFormat);
-      }
-
-      // Keep the exporter package in this bundle's OSGi imports even
-      // though the concrete class name is selected dynamically.
-      Class<?> exporterClass = Class.forName(className, true, Exporter.class.getClassLoader());
-      Object exporter = exporterClass.getDeclaredConstructor().newInstance();
-
-      // Resolve export(File, DomainObject, AddressSetView, TaskMonitor) by
-      // name + arity to tolerate signature drift across Ghidra versions.
-      java.lang.reflect.Method exportMethod = null;
-      for (java.lang.reflect.Method m : exporterClass.getMethods()) {
-        if (m.getName().equals("export") && m.getParameterCount() == 4) {
-          exportMethod = m;
-          break;
-        }
-      }
-      if (exportMethod == null) {
-        return errorResult("Exporter has no 4-arg export method: " + exportFormat);
-      }
-
-      TaskMonitor mon = session.monitor();
-      Object exported;
-      if ("gzf".equalsIgnoreCase(exportFormat)) {
-        session.save();
-      }
+      Exporter exporter = format.exporter.get();
+      if (format == Format.GZF) session.save();
       Path destination = new File(outputPath).toPath().toAbsolutePath();
-      List<Path> destinations = artifactPaths(exportFormat, destination);
+      List<Path> destinations = artifactPaths(format, destination);
       // Native exporters may truncate their output before rejecting the
       // program, or leave incomplete files on cancellation. Keep every
       // artifact private until the exporter has succeeded.
       Path staging = Files.createTempDirectory(destination.getParent(), ".ghidra-cli-export-");
+      boolean exported;
       boolean preserveStaging = false;
       try {
-        Path staged = staging.resolve(destination.getFileName());
-        if ("binary".equalsIgnoreCase(exportFormat)) {
-          exportBinary(staged, mon);
-          exported = true;
-        } else {
-          exported = exportMethod.invoke(exporter, staged.toFile(), session.program(), null, mon);
-        }
-        if (Boolean.TRUE.equals(exported)) {
+        exported = export(format, exporter, staging.resolve(destination.getFileName()));
+        if (exported) {
           for (Path target : destinations) {
             exportArtifact(staging.resolve(target.getFileName()));
           }
-          mon.checkCancelled();
+          session.monitor().checkCancelled();
           try {
             publishArtifacts(staging, destinations);
           } catch (IOException failure) {
@@ -123,32 +144,44 @@ public final class ProgramExportCommands {
           Files.deleteIfExists(staging);
         }
       }
-      if (!Boolean.TRUE.equals(exported)) {
-        Object log = exporterClass.getMethod("getMessageLog").invoke(exporter);
-        return errorResult("Failed to export (" + exportFormat + "): " + log);
-      }
+      String log = exporter.getMessageLog().toString();
+      if (!exported) return errorResult("Failed to export (" + requestedFormat + "): " + log);
 
       JsonObject result = new JsonObject();
       result.addProperty("status", "exported");
-      result.addProperty("format", exportFormat);
+      result.addProperty("format", requestedFormat);
       result.addProperty("output", outputPath);
       result.addProperty("program_path", session.programPath());
       // A null address selection requests the program, but each native
       // exporter decides what it can represent. It is not a coverage check.
       result.addProperty("requested_scope", "program");
-      result.add("artifacts", exportArtifacts(exportFormat, outputPath));
+      JsonArray artifacts = new JsonArray();
+      for (Path path : destinations) artifacts.add(exportArtifact(path));
+      result.add("artifacts", artifacts);
       JsonArray messages = new JsonArray();
-      Object log = exporterClass.getMethod("getMessageLog").invoke(exporter);
-      if (log != null && !log.toString().isBlank()) messages.add(log.toString());
+      if (!log.isBlank()) messages.add(log);
       result.add("exporter_messages", messages);
-      result.add("limitations", exportLimitations(exportFormat));
+      JsonArray limitations = new JsonArray();
+      format.limitations.forEach(limitations::add);
+      result.add("limitations", limitations);
       return result;
     } catch (Exception e) {
-      Throwable cause =
-          e instanceof java.lang.reflect.InvocationTargetException && e.getCause() != null
-              ? e.getCause()
-              : e;
-      return failureResult("Failed to export (" + exportFormat + ")", cause);
+      Throwable cause = e instanceof ExecutionException ? e.getCause() : e;
+      return failureResult("Failed to export (" + requestedFormat + ")", cause);
+    }
+  }
+
+  private boolean export(Format format, Exporter exporter, Path output) throws Exception {
+    if (format == Format.BINARY) {
+      exportBinary(output, session.monitor());
+      return true;
+    }
+    try {
+      return exporter.export(output.toFile(), session.program(), null, session.monitor());
+    } catch (Error failure) {
+      // An exporter that exhausts the stack or heap has only written staging
+      // files, so it fails this request instead of ending the bridge.
+      throw new ExecutionException(failure);
     }
   }
 
@@ -180,17 +213,10 @@ public final class ProgramExportCommands {
     }
   }
 
-  private static JsonArray exportArtifacts(String format, String outputPath) throws IOException {
-    JsonArray artifacts = new JsonArray();
-    Path output = new File(outputPath).toPath().toAbsolutePath();
-    for (Path path : artifactPaths(format, output)) artifacts.add(exportArtifact(path));
-    return artifacts;
-  }
-
-  private static List<Path> artifactPaths(String format, Path output) {
+  private static List<Path> artifactPaths(Format format, Path output) {
     List<Path> paths = new ArrayList<>();
     paths.add(output);
-    if ("xml".equalsIgnoreCase(format)) {
+    if (format == Format.XML) {
       // XmlExporter defaults to memory contents. MemoryMapXmlMgr creates
       // this file on every export, even when no initialized bytes exist.
       String name = output.getFileName().toString();
@@ -269,37 +295,5 @@ public final class ProgramExportCommands {
     artifact.addProperty("path", path.toString());
     artifact.addProperty("size_bytes", Files.size(path));
     return artifact;
-  }
-
-  private static JsonArray exportLimitations(String format) {
-    JsonArray limitations = new JsonArray();
-    switch (format.toLowerCase(java.util.Locale.ROOT)) {
-      case "c":
-        limitations.add(
-            "Function bodies depend on successful decompilation; export success does not verify complete function coverage.");
-        limitations.add(
-            "Global declarations describe referenced globals and do not preserve original data initializers. Use data read or memory read to inspect values.");
-        limitations.add(
-            "Exporter messages do not include every decompiler diagnostic; inspect the generated C for diagnostic comments.");
-        break;
-      case "binary":
-        limitations.add(
-            "Initialized memory ranges are concatenated without address gaps or metadata; this is not the original executable file layout.");
-        break;
-      case "xml":
-        limitations.add(
-            "Memory contents are stored in the companion .bytes artifact; keep it with the XML file.");
-        break;
-      case "asm":
-      case "html":
-        limitations.add("The output is a formatted listing, not a restorable program database.");
-        break;
-      case "hex":
-        limitations.add("Only initialized memory in the default address space is represented.");
-        break;
-      default:
-        break;
-    }
-    return limitations;
   }
 }
