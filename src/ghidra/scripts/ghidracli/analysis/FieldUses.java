@@ -35,8 +35,6 @@ import java.util.Set;
 
 /** Native field identities and access events from one complete decompilation. */
 final class FieldUses {
-  record Findings(JsonArray uses, JsonArray unresolved) {}
-
   private record FieldReference(PcodeOp operation, Varnode variable, boolean bitField) {}
 
   private record PointerValue(Varnode value, long offset, Set<Long> indexScales) {}
@@ -70,7 +68,7 @@ final class FieldUses {
     model = HighPcodeModel.build(results.getHighFunction(), session.monitor());
   }
 
-  static Findings find(
+  static DecompileScan.Findings find(
       ProgramSession session, Function function, DecompileResults results, DataTypeComponent field)
       throws Exception {
     FieldUses scan = new FieldUses(session, function, results, field);
@@ -93,7 +91,7 @@ final class FieldUses {
       }
     }
     session.monitor().checkCancelled();
-    return new Findings(scan.uses, scan.unresolved);
+    return new DecompileScan.Findings(scan.uses, scan.unresolved);
   }
 
   private boolean sameParent(DataType candidate) throws CancelledException {

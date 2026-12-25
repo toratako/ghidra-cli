@@ -70,17 +70,17 @@ public final class VirtualCallersCommands {
     if (!offsets.isEmpty()) {
       search.run(
           (function, results) -> {
-            VirtualCallTrace.Findings found =
+            DecompileScan.Findings found =
                 VirtualCallTrace.find(
                     session, function, results, table.addressPoint(), offsets.keySet());
-            for (JsonElement element : found.calls()) {
+            for (JsonElement element : found.rows()) {
               session.monitor().checkCancelled();
               JsonObject call = element.getAsJsonObject();
               JsonObject slot = offsets.get(call.get("slot_offset").getAsLong());
               call.add("slot_index", slot.get("index"));
               call.add("slot_address", slot.get("address"));
             }
-            return new DecompileScan.Findings(found.calls(), found.unresolved());
+            return found;
           });
     }
     JsonObject scan = search.scan("omitted_calls");

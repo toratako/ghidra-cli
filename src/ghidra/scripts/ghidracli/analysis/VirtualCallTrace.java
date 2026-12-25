@@ -31,8 +31,6 @@ import java.util.Set;
 
 /** Bounded, request-local def/use evidence for absolute virtual-table slots. */
 final class VirtualCallTrace {
-  record Findings(JsonArray calls, JsonArray unresolved) {}
-
   private static final int MAX_STEPS = 4096;
   private static final int MAX_DEPTH = 96;
   private static final int MAX_LOAD_SITES = 16;
@@ -43,7 +41,18 @@ final class VirtualCallTrace {
 
   private record Definition(PcodeOp operation, int index) {}
 
-  private record Candidate(long offset, String evidence, DataType type, Set<Address> loadSites) {}
+  /** What ties a call to the selected table, declared from weakest to strongest. */
+  private enum Evidence {
+    SLOT_OFFSET,
+    TABLE_TYPE,
+    TABLE_VALUE;
+
+    String wireName() {
+      return name().toLowerCase(java.util.Locale.ROOT);
+    }
+  }
+
+  private record Candidate(Evidence evidence, Set<Address> loadSites) {}
 
   private final ProgramSession session;
   private final Function function;
@@ -71,7 +80,7 @@ final class VirtualCallTrace {
             : null;
   }
 
-  static Findings find(
+  static DecompileScan.Findings find(
       ProgramSession session,
       Function function,
       DecompileResults results,
@@ -122,7 +131,7 @@ final class VirtualCallTrace {
       trace.finish();
     }
     session.monitor().checkCancelled();
-    return new Findings(scan.calls, scan.unresolved);
+    return new DecompileScan.Findings(scan.calls, scan.unresolved);
   }
 
   private final class Trace {
@@ -398,7 +407,7 @@ final class VirtualCallTrace {
         if (!slot.getAddressSpace().equals(addressPoint.getAddressSpace())) return;
         long relative = slot.subtract(addressPoint);
         if (slotOffsets.contains(relative)) {
-          recordCandidate(relative, "table_value", null, loadSite);
+          recordCandidate(relative, Evidence.TABLE_VALUE, loadSite);
         }
         // A concrete different address is contrary evidence. It must
         // not fall back to the weaker offset/type candidate paths.
@@ -409,48 +418,47 @@ final class VirtualCallTrace {
 
     private void candidate(long offset, boolean typed, Address loadSite) {
       if (!slotOffsets.contains(offset)) return;
-      recordCandidate(
-          offset, typed ? "table_type" : "slot_offset", typed ? tableType : null, loadSite);
+      recordCandidate(offset, typed ? Evidence.TABLE_TYPE : Evidence.SLOT_OFFSET, loadSite);
     }
 
-    private void recordCandidate(long offset, String evidence, DataType type, Address loadSite) {
+    private void recordCandidate(long offset, Evidence evidence, Address loadSite) {
       Candidate old = matches.get(offset);
       Set<Address> sites = old == null ? new LinkedHashSet<>() : old.loadSites();
       if (loadSite != null && !sites.contains(loadSite)) {
         if (sites.size() < MAX_LOAD_SITES) sites.add(loadSite);
         else reasons.add("load_site_limit");
       }
-      if (old == null || rank(evidence) > rank(old.evidence())) {
-        matches.put(offset, new Candidate(offset, evidence, type, sites));
+      if (old == null || evidence.compareTo(old.evidence()) > 0) {
+        matches.put(offset, new Candidate(evidence, sites));
       }
     }
 
     private void finish() throws CancelledException {
       if (merged && (!matches.isEmpty() || !reasons.isEmpty()))
         reasons.add("merged_flow_alternatives");
-      for (Candidate candidate : matches.values()) {
+      for (var match : matches.entrySet()) {
         session.monitor().checkCancelled();
-        String evidence = merged ? "slot_offset" : candidate.evidence();
+        Candidate candidate = match.getValue();
+        Evidence evidence = merged ? Evidence.SLOT_OFFSET : candidate.evidence();
         JsonObject row = identity(site);
-        row.addProperty("slot_offset", candidate.offset());
-        row.addProperty("evidence", evidence);
+        row.addProperty("slot_offset", match.getKey());
+        row.addProperty("evidence", evidence.wireName());
         JsonArray loads = new JsonArray();
         for (Address load : candidate.loadSites()) loads.add(AddressCodec.format(load));
         row.add("slot_load_sites", loads);
+        // Typed evidence only arises when the address point carries an applied table type.
+        boolean typed = evidence == Evidence.TABLE_TYPE;
         row.addProperty(
             "table_address",
-            evidence.equals("table_value") ? AddressCodec.format(addressPoint) : null);
-        row.addProperty(
-            "table_type", evidence.equals("table_type") ? candidate.type().getPathName() : null);
-        row.addProperty(
-            "table_type_id",
-            evidence.equals("table_type") ? Long.toString(manager.getID(candidate.type())) : null);
+            evidence == Evidence.TABLE_VALUE ? AddressCodec.format(addressPoint) : null);
+        row.addProperty("table_type", typed ? tableType.getPathName() : null);
+        row.addProperty("table_type_id", typed ? Long.toString(manager.getID(tableType)) : null);
         if (merged) {
           row.addProperty("reason", "merged_flow_alternatives");
-        } else if (evidence.equals("table_type")) {
+        } else if (typed) {
           row.addProperty("reason", "static_table_type_only");
           reasons.add("runtime_table_identity_unknown");
-        } else if (evidence.equals("slot_offset")) {
+        } else if (evidence == Evidence.SLOT_OFFSET) {
           row.addProperty("reason", "table_identity_unknown");
           reasons.add("table_identity_unknown");
         }
@@ -531,9 +539,5 @@ final class VirtualCallTrace {
     row.addProperty("caller_address", AddressCodec.format(function.getEntryPoint()));
     row.addProperty("call_site", AddressCodec.format(site));
     return row;
-  }
-
-  private static int rank(String evidence) {
-    return evidence.equals("table_value") ? 3 : evidence.equals("table_type") ? 2 : 1;
   }
 }

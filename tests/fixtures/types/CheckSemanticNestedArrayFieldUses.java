@@ -119,7 +119,7 @@ public class CheckSemanticNestedArrayFieldUses extends GhidraScript {
       DecompileResults results = engine.decompileFunction(function, 30, monitor);
       if (!results.decompileCompleted()) throw new IllegalStateException(results.getErrorMessage());
       Object findings = find.invoke(null, session, function, results, packet.getComponentAt(8));
-      var usesMethod = findings.getClass().getDeclaredMethod("uses");
+      var usesMethod = findings.getClass().getDeclaredMethod("rows");
       usesMethod.setAccessible(true);
       var unresolvedMethod = findings.getClass().getDeclaredMethod("unresolved");
       unresolvedMethod.setAccessible(true);

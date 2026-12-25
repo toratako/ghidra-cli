@@ -146,7 +146,7 @@ public class CheckSemanticFieldPointerArithmetic extends GhidraScript {
               opcodes[i],
               offsets[i]);
           Object findings = find.invoke(null, session, function, results, packet.getComponentAt(8));
-          var usesMethod = findings.getClass().getDeclaredMethod("uses");
+          var usesMethod = findings.getClass().getDeclaredMethod("rows");
           usesMethod.setAccessible(true);
           JsonArray uses = (JsonArray) usesMethod.invoke(findings);
           check(uses.size() == 1, "Unexpected arithmetic field uses: " + uses);

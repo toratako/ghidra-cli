@@ -60,11 +60,7 @@ public final class SemanticTypeUsesCommands {
     DataType target = target(args);
     DataTypeComponent field = TypeFieldTarget.resolve(target, args);
     DecompileScan search = new DecompileScan(session, functionQueries, args, "function");
-    search.run(
-        (function, results) -> {
-          FieldUses.Findings findings = FieldUses.find(session, function, results, field);
-          return new DecompileScan.Findings(findings.uses(), findings.unresolved());
-        });
+    search.run((function, results) -> FieldUses.find(session, function, results, field));
     JsonObject result = result(target, search);
     result.add("target_field", StructureFields.describe(field));
     JsonObject scan = result.getAsJsonObject("scan");
