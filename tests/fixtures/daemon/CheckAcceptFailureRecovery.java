@@ -6,6 +6,7 @@ import java.lang.reflect.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.*;
 
 public class CheckAcceptFailureRecovery extends GhidraScript {
@@ -45,7 +46,7 @@ public class CheckAcceptFailureRecovery extends GhidraScript {
             Function.class, Runnable.class, BooleanSupplier.class, Consumer.class);
     constructor.setAccessible(true);
     CountDownLatch failedAccept = new CountDownLatch(1);
-    ServerSocket[] listener = new ServerSocket[1];
+    AtomicInteger shutdowns = new AtomicInteger();
     // The drain that follows the accept failure never completes, as when the
     // final save fails and the bridge resumes accepting work.
     Object server =
@@ -62,23 +63,26 @@ public class CheckAcceptFailureRecovery extends GhidraScript {
                 },
             (Runnable)
                 () -> {
-                  try {
-                    if (!listener[0].isClosed()) listener[0].setSoTimeout(0);
-                  } catch (SocketException error) {
-                    throw new IllegalStateException(error);
-                  }
+                  shutdowns.incrementAndGet();
                   failedAccept.countDown();
                 },
             (BooleanSupplier) () -> false,
             (Consumer<String>) message -> {});
-    listener[0] = (ServerSocket) get(type, "serverSocket", server);
-    // One accept() fails; later calls block normally.
-    listener[0].setSoTimeout(100);
+    ServerSocket listener = (ServerSocket) get(type, "serverSocket", server);
+    // Every accept() fails until the timeout is lifted.
+    listener.setSoTimeout(100);
     try {
       invoke(type, "start", server);
       if (!failedAccept.await(5, TimeUnit.SECONDS)) {
         throw new IllegalStateException("The accept failure was not reported");
       }
+      // Long enough for several more accept() calls to fail.
+      Thread.sleep(3500);
+      if (shutdowns.get() != 1) {
+        throw new IllegalStateException(
+            "A lasting failure repeated the final save: " + shutdowns.get() + " requests");
+      }
+      listener.setSoTimeout(0);
       try (Socket client = new Socket("127.0.0.1", (Integer) invoke(type, "port", server))) {
         client.setSoTimeout(10000);
         client.getOutputStream().write("after-failure\n".getBytes(StandardCharsets.UTF_8));

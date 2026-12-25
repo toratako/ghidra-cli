@@ -129,6 +129,7 @@ final class BridgeServer {
   }
 
   private void acceptClients() {
+    boolean failing = false;
     try {
       while (!shutdownComplete.getAsBoolean()) {
         Socket client;
@@ -136,14 +137,20 @@ final class BridgeServer {
           client = serverSocket.accept();
         } catch (IOException e) {
           if (shutdownComplete.getAsBoolean()) return;
-          errors.accept("Accept error: " + e.getMessage());
-          shutdown.run();
+          // Shutdown saves. Request it once per outage, so that a lasting failure
+          // does not retry a save that failed.
+          if (!failing) {
+            errors.accept("Accept error: " + e.getMessage());
+            shutdown.run();
+          }
+          failing = true;
           if (serverSocket.isClosed()) return;
           // A failed final save resumes the bridge, so the listener must keep
           // serving. Pause so a lasting failure does not spin.
           Thread.sleep(ACCEPT_RETRY_MS);
           continue;
         }
+        failing = false;
         clients.add(client);
         readingClients.add(client);
         try {

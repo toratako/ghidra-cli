@@ -9,18 +9,20 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Reopen the selected program when deleting it fails with a Java error, not only
   with an exception.
-- Keep accepting clients after a connection accept failure. A failed final save
-  previously left the bridge running with no listener, so commands hung.
+- Keep the bridge reachable when a connection accept failure starts a shutdown
+  whose final save fails. The bridge kept running without a listener, so commands
+  hung.
 - Report a fatal Java error from a bridge command as itself after rolling the
   command back, instead of replacing it with a refusal to save.
 - Keep the bridge running when `function delete`, `symbol delete`, or a namespace
-  rename, move, or deletion affects the function at the end of a very deep thunk
+  rename, move, or deletion selects only the final target of a very deep thunk
   chain. Listing the thunks that forward to it overflowed the stack and ended the
-  bridge.
+  bridge. Selecting the thunks inside such a chain can still end it.
 - Report an invalid `GHIDRA_CLI_CONNECT_DEADLINE` from `bridge status` instead
   of describing a running bridge as stopped.
 - Let a concurrent start wait for the whole launch budget, so it reuses the
-  bridge instead of failing when the first launch takes more than a minute.
+  bridge instead of failing when the first launch takes more than a minute. Report
+  an invalid `GHIDRA_CLI_LAUNCH_TIMEOUT` before that wait.
 - Show both notices in human-readable errors when a command's own changes were
   rolled back but earlier pending changes were saved while selecting its target.
   Only the rollback was reported.
