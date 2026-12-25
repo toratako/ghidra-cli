@@ -356,6 +356,8 @@ fn failed_row(error: &anyhow::Error) -> FailedRow {
         let report = &nested.report;
         let mut request = None;
         crate::error::identify_request(error, &mut request);
+        // The error knows only whether its last request went unanswered. The rows
+        // know every save and rollback failure.
         let mut facts = Facts::read(error, request.as_ref().unwrap_or(&Value::Null));
         facts.save_failed = report.any(|facts| facts.save_failed);
         facts.transaction_failed = report.any(|facts| facts.transaction_failed);
