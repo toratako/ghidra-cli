@@ -297,8 +297,9 @@ also carry `detail.workflow_stage`, `project`, `import_status`, `analysis_status
 and the saved `program` when known. A saved import is retained if later bridge
 startup fails. Fix the reported cause and follow `detail.recovery` (an argument
 array); do not re-import. `unknown` means completion was not confirmed. A timeout
-can leave a job running: inspect `job list` before retrying. Settings failures before
-the Java script runs retain the launcher output instead of inventing a path.
+can leave a job running: run `detail.recovery.argv`, which reads its result with
+`job result`, before retrying. Settings failures before the Java script runs retain
+the launcher output instead of inventing a path.
 
 Rust filesystem diagnostics include `detail.io_kind`, a stable snake_case
 classification such as `read_only_filesystem`, `permission_denied`, or
