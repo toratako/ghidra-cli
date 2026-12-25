@@ -248,21 +248,22 @@ fn decompile_field_projection_controls_annotations_and_code_fallback() {
         "name": "example",
         "line_addresses": [{"line": 1, "addresses": ["0x1004"]}]
     })];
-    let query = Query::default();
-    let plain = query
-        .select_fields(
-            rows.clone(),
-            &FieldSelector::Exclude(vec!["line_addresses".into()]),
-        )
-        .unwrap();
+    let without = |field: &str| {
+        let query = Query {
+            fields: Some(FieldSelector::Exclude(vec![field.into()])),
+            ..Query::default()
+        };
+        let mut rows = rows.clone();
+        query.project(&mut rows);
+        rows
+    };
+    let plain = without("line_addresses");
     for format in [OutputFormat::Compact, OutputFormat::Full, OutputFormat::C] {
         let output = format_rows(&plain, format).unwrap();
         assert!(output.ends_with(code));
         assert!(!output.contains("0x1004"));
     }
-    let without_code = query
-        .select_fields(rows, &FieldSelector::Exclude(vec!["code".into()]))
-        .unwrap();
+    let without_code = without("code");
     let output = format_rows(&without_code, OutputFormat::C).unwrap();
     assert_eq!(
         serde_json::from_str::<Vec<JsonValue>>(&output).unwrap(),

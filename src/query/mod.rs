@@ -7,7 +7,18 @@ use crate::cli::QueryOptions;
 use crate::error::{GhidraError, Result};
 use crate::filter::evaluator::{integer_text, is_address_field};
 use crate::filter::{Filter, Number};
+use serde::Serialize;
 use serde_json::Value as JsonValue;
+
+/// A command's result after its query. The variant, not the JSON type, tells a
+/// list of rows from one value that happens to be an array or a number.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Data {
+    Value(JsonValue),
+    Rows(Vec<JsonValue>),
+    Count(usize),
+}
 
 /// Row selection, projection, and paging. The default selects everything unchanged.
 #[derive(Default)]
@@ -35,25 +46,14 @@ impl Query {
         })
     }
 
-    /// Process query results from pre-fetched data.
-    ///
-    /// The caller owns fetching via IPC; this method filters, sorts, paginates,
-    /// selects output fields, and returns the resulting JSON value.
-    pub fn apply(&self, data: Vec<JsonValue>) -> Result<JsonValue> {
-        let paginated = self.select_rows(data)?;
-
-        // Return count if requested
+    /// Filter, sort, page, and project rows the caller already fetched, or count them.
+    pub fn apply(&self, rows: Vec<JsonValue>) -> Result<Data> {
+        let mut rows = self.select_rows(rows)?;
         if self.count_only {
-            return Ok(serde_json::json!(paginated.len()));
+            return Ok(Data::Count(rows.len()));
         }
-
-        let selected = if let Some(fields) = &self.fields {
-            self.select_fields(paginated, fields)?
-        } else {
-            paginated
-        };
-
-        Ok(JsonValue::Array(selected))
+        self.project(&mut rows);
+        Ok(Data::Rows(rows))
     }
 
     /// Select rows before projection so structured responses can retain their relationships.
@@ -81,13 +81,12 @@ impl Query {
         })
     }
 
-    pub(crate) fn select_fields(
-        &self,
-        mut data: Vec<JsonValue>,
-        selector: &FieldSelector,
-    ) -> Result<Vec<JsonValue>> {
-        for item in &mut data {
-            let JsonValue::Object(map) = item else {
+    pub(crate) fn project(&self, rows: &mut [JsonValue]) {
+        let Some(selector) = &self.fields else {
+            return;
+        };
+        for row in rows {
+            let JsonValue::Object(map) = row else {
                 continue;
             };
             match selector {
@@ -100,8 +99,6 @@ impl Query {
                 FieldSelector::Exclude(_) => map.retain(|key, _| selector.keeps(key)),
             }
         }
-
-        Ok(data)
     }
 
     fn apply_sort(mut rows: Vec<JsonValue>, sort_keys: &[SortKey]) -> Vec<JsonValue> {
@@ -301,7 +298,10 @@ mod tests {
                 serde_json::json!({"name": "abort", "no_return": true}),
             ])
             .unwrap();
-        assert_eq!(result, serde_json::json!([{"name": "abort"}]));
+        assert_eq!(
+            result,
+            Data::Rows(vec![serde_json::json!({"name": "abort"})])
+        );
     }
 
     #[test]
@@ -324,10 +324,7 @@ mod tests {
                 .into_iter()
                 .map(|index| input[index].clone())
                 .collect();
-            assert_eq!(
-                query.apply(input.clone()).unwrap(),
-                serde_json::json!(expected)
-            );
+            assert_eq!(query.apply(input.clone()).unwrap(), Data::Rows(expected));
         }
     }
 
@@ -354,7 +351,7 @@ mod tests {
             }
             let mut input = ascending.to_vec();
             input.rotate_left(3);
-            assert_eq!(query.apply(input).unwrap(), serde_json::json!(expected));
+            assert_eq!(query.apply(input).unwrap(), Data::Rows(expected));
         }
     }
 
@@ -374,7 +371,7 @@ mod tests {
                 ..Query::default()
             };
             let expected: Vec<_> = expected.iter().map(|&index| rows[index].clone()).collect();
-            assert_eq!(query.apply(rows).unwrap(), serde_json::json!(expected));
+            assert_eq!(query.apply(rows).unwrap(), Data::Rows(expected));
         }
     }
 
@@ -400,7 +397,7 @@ mod tests {
             sort: Some(SortKey::parse("value")),
             ..Query::default()
         };
-        assert_eq!(query.apply(input).unwrap(), serde_json::json!(expected));
+        assert_eq!(query.apply(input).unwrap(), Data::Rows(expected));
     }
 
     #[test]
@@ -426,7 +423,7 @@ mod tests {
                 sort: Some(SortKey::parse(if descending { "-value" } else { "value" })),
                 ..Query::default()
             };
-            assert_eq!(query.apply(input).unwrap(), serde_json::json!(expected));
+            assert_eq!(query.apply(input).unwrap(), Data::Rows(expected));
         }
     }
 
@@ -476,13 +473,13 @@ mod tests {
             serde_json::json!(7),
             JsonValue::Null,
         ];
-        let expected = serde_json::json!([
-            {"nested": nested},
-            {},
-            [{"name": "inside an array"}],
-            7,
-            null
-        ]);
+        let expected = [
+            serde_json::json!({"nested": nested}),
+            serde_json::json!({}),
+            serde_json::json!([{"name": "inside an array"}]),
+            serde_json::json!(7),
+            JsonValue::Null,
+        ];
         for fields in [
             FieldSelector::Include(vec!["nested".into(), "nested".into(), "missing".into()]),
             FieldSelector::Exclude(vec!["name".into(), "ignored".into(), "missing".into()]),
@@ -491,7 +488,10 @@ mod tests {
                 fields: Some(fields),
                 ..Query::default()
             };
-            assert_eq!(query.apply(data.clone()).unwrap(), expected);
+            assert_eq!(
+                query.apply(data.clone()).unwrap(),
+                Data::Rows(expected.to_vec())
+            );
         }
     }
 
@@ -518,16 +518,19 @@ mod tests {
                 count: false,
             };
             let mut query = Query::from_options(&opts).unwrap();
-            let result: JsonValue = query.apply(data.clone()).unwrap();
-            assert_eq!(result, serde_json::json!([{"name": "z"}]));
+            let result = query.apply(data.clone()).unwrap();
+            assert_eq!(result, Data::Rows(vec![serde_json::json!({"name": "z"})]));
             query.count_only = true;
-            assert_eq!(query.apply(data.clone()).unwrap(), serde_json::json!(1));
+            assert_eq!(query.apply(data.clone()).unwrap(), Data::Count(1));
             query.count_only = false;
             query.limit = Some(0);
-            let result: JsonValue = query.apply(data.clone()).unwrap();
+            let result = query.apply(data.clone()).unwrap();
             assert_eq!(
                 result,
-                serde_json::json!([{"name": "z"}, {"name": "medium"}])
+                Data::Rows(vec![
+                    serde_json::json!({"name": "z"}),
+                    serde_json::json!({"name": "medium"})
+                ])
             );
         }
     }

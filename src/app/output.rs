@@ -5,7 +5,7 @@ use super::result::{CommandOutput, CommandResult, ResultShape};
 use crate::cli::{Cli, Commands};
 use crate::error::GhidraError;
 use crate::format::{auto_detect_format, format_rows, OutputFormat};
-use crate::query::Query;
+use crate::query::{Data, Query};
 use crate::terminal::write_stdout;
 use serde::Serialize;
 use std::io::{IsTerminal, Write};
@@ -167,11 +167,11 @@ fn prepare(result: CommandResult) -> anyhow::Result<CommandOutput> {
 }
 
 fn render(result: &CommandOutput, format: OutputFormat) -> anyhow::Result<String> {
-    match format {
-        OutputFormat::Json => Ok(serde_json::to_string_pretty(result)?),
-        OutputFormat::JsonCompact => Ok(serde_json::to_string(result)?),
-        _ if result.is_count => Ok(serde_json::to_string(&result.data)?),
-        OutputFormat::Compact | OutputFormat::Full => human::render(result, format),
+    match (format, &result.data) {
+        (OutputFormat::Json, _) => Ok(serde_json::to_string_pretty(result)?),
+        (OutputFormat::JsonCompact, _) => Ok(serde_json::to_string(result)?),
+        (_, Data::Count(count)) => Ok(count.to_string()),
+        (OutputFormat::Compact | OutputFormat::Full, _) => human::render(result, format),
         _ => Ok(format_rows(result.rows(), format)?),
     }
 }

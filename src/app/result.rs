@@ -1,5 +1,5 @@
 use crate::cli::{self, Commands};
-use crate::query::{Page, Query};
+use crate::query::{Data, Page, Query};
 use anyhow::Context;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -171,13 +171,9 @@ impl ResultShape {
 /// Canonical result shared by ordinary JSON, batch entries, and presentation.
 #[derive(Serialize)]
 pub(super) struct CommandOutput {
-    pub data: Value,
+    pub data: Data,
     #[serde(skip_serializing_if = "Map::is_empty")]
     pub meta: Map<String, Value>,
-    #[serde(skip)]
-    pub is_list: bool,
-    #[serde(skip)]
-    pub is_count: bool,
 }
 
 impl CommandOutput {
@@ -192,9 +188,11 @@ impl CommandOutput {
             meta.insert("offset".into(), json!(page.offset));
             meta.insert("limit".into(), json!(page.limit));
         }
-        let is_count = query.count_only;
         let data = match shape {
-            ResultShape::Value => project(value, query)?,
+            ResultShape::Value => {
+                query.project(std::slice::from_mut(&mut value));
+                Data::Value(value)
+            }
             ResultShape::Rows { key, context } => {
                 for &key in context {
                     if let Some(value) = value.get_mut(key) {
@@ -208,25 +206,16 @@ impl CommandOutput {
                         .take(),
                     None => value,
                 };
-                let Value::Array(rows) = rows else {
-                    anyhow::bail!("Expected an array of result rows");
-                };
-                let data = query.apply(rows)?;
-                if !is_count {
-                    meta.insert(
-                        "returned".into(),
-                        json!(data
-                            .as_array()
-                            .context("Expected an array of result rows")?
-                            .len()),
-                    );
+                let data = query.apply(array(rows)?)?;
+                if let Data::Rows(rows) = &data {
+                    meta.insert("returned".into(), json!(rows.len()));
                 }
                 data
             }
             ResultShape::Graph => {
-                let nodes = select(value["nodes"].take(), query)?;
-                if is_count {
-                    json!(nodes.len())
+                let mut nodes = query.select_rows(array(value["nodes"].take())?)?;
+                if query.count_only {
+                    Data::Count(nodes.len())
                 } else {
                     // Match outgoing edges before projection can remove node IDs.
                     let ids: HashSet<_> = nodes
@@ -240,46 +229,30 @@ impl CommandOutput {
                     let edge_count = edges.len();
                     value["node_count"] = json!(nodes.len());
                     value["edge_count"] = json!(edge_count);
-                    value["nodes"] = Value::Array(project_rows(nodes, query)?);
-                    value
+                    query.project(&mut nodes);
+                    value["nodes"] = Value::Array(nodes);
+                    Data::Value(value)
                 }
             }
         };
-        Ok(Self {
-            data,
-            meta,
-            is_list: matches!(shape, ResultShape::Rows { .. }) && !is_count,
-            is_count,
-        })
+        Ok(Self { data, meta })
     }
 
+    /// The rows a text format shows. A count is printed as a number instead.
     pub fn rows(&self) -> &[Value] {
-        if self.is_list {
-            self.data.as_array().expect("prepared list result")
-        } else {
-            std::slice::from_ref(&self.data)
+        match &self.data {
+            Data::Value(value) => std::slice::from_ref(value),
+            Data::Rows(rows) => rows,
+            Data::Count(_) => &[],
         }
     }
 }
 
-fn select(value: Value, query: &Query) -> anyhow::Result<Vec<Value>> {
-    let Value::Array(rows) = value else {
-        anyhow::bail!("Expected an array of result rows");
-    };
-    Ok(query.select_rows(rows)?)
-}
-
-fn project_rows(rows: Vec<Value>, query: &Query) -> anyhow::Result<Vec<Value>> {
-    Ok(match &query.fields {
-        Some(fields) => query.select_fields(rows, fields)?,
-        None => rows,
-    })
-}
-
-fn project(value: Value, query: &Query) -> anyhow::Result<Value> {
-    Ok(project_rows(vec![value], query)?
-        .pop()
-        .expect("one result value"))
+fn array(value: Value) -> anyhow::Result<Vec<Value>> {
+    match value {
+        Value::Array(rows) => Ok(rows),
+        _ => anyhow::bail!("Expected an array of result rows"),
+    }
 }
 
 #[cfg(test)]
@@ -376,7 +349,7 @@ mod tests {
         };
         let result = CommandOutput::prepare(value, ResultShape::Graph, &query, None).unwrap();
         assert_eq!(
-            result.data,
+            serde_json::to_value(&result.data).unwrap(),
             json!({
                 "nodes": [{"name": "selected"}],
                 "edges": [
@@ -402,7 +375,7 @@ mod tests {
             let result =
                 CommandOutput::prepare(value.clone(), ResultShape::Value, &Query::default(), None)
                     .unwrap();
-            assert!(!result.is_list);
+            assert!(matches!(result.data, Data::Value(_)));
             assert_eq!(result.rows(), std::slice::from_ref(&value));
             assert_eq!(
                 serde_json::to_value(result).unwrap(),

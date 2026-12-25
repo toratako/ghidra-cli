@@ -85,6 +85,7 @@ impl QueryPlan {
 mod tests {
     use super::*;
     use crate::cli::QueryOptions;
+    use crate::query::Data;
     use serde_json::{json, Value};
 
     fn options() -> QueryOptions {
@@ -300,7 +301,7 @@ mod tests {
         opts.limit = Some(0);
         let plan = plan(&opts, FetchSupport::Paged("name"));
         assert_eq!(plan.fetch.limit, None);
-        assert_eq!(plan.post.apply(vec![]).unwrap(), serde_json::json!([]));
+        assert_eq!(plan.post.apply(vec![]).unwrap(), Data::Rows(vec![]));
     }
 
     #[test]
