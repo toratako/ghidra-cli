@@ -185,12 +185,10 @@ final class HighPcodeOutput {
       }
       if (op.getOpcode() == PcodeOp.MULTIEQUAL) {
         HighPcodeModel.Edge predecessor = null;
-        if (indexed.block != null) {
-          for (HighPcodeModel.Edge edge : indexed.block.incoming) {
-            if (edge.targetInIndex == slot) {
-              predecessor = edge;
-              break;
-            }
+        for (HighPcodeModel.Edge edge : indexed.block.incoming) {
+          if (edge.targetInIndex == slot) {
+            predecessor = edge;
+            break;
           }
         }
         operand.add("incoming_edge", edgeRef(predecessor));

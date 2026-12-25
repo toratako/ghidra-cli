@@ -261,7 +261,6 @@ public final class InstructionCfg {
     /** Resolve computed transfers only through exact typed pointer operands. */
     private boolean supplementPointer(Block block, Instruction instruction)
         throws CancelledException {
-      if (!hasIndirectFlow(instruction)) return false;
       boolean resolved = false;
       for (var reference : instruction.getReferencesFrom()) {
         session.monitor().checkCancelled();
@@ -379,7 +378,7 @@ public final class InstructionCfg {
     }
 
     private boolean crosses(Address site, Address target) {
-      return site != null && target != null && body.contains(site) != body.contains(target);
+      return target != null && body.contains(site) != body.contains(target);
     }
 
     /** One shared cap includes boundary evidence and unresolved transfers; no free stubs. */
@@ -399,7 +398,7 @@ public final class InstructionCfg {
       row.addProperty("site", AddressCodec.format(site));
       row.addProperty("target", AddressCodec.format(target));
       row.addProperty("flow_type", type.toString());
-      row.addProperty("site_in_body", site != null && body.contains(site));
+      row.addProperty("site_in_body", body.contains(site));
       row.addProperty("target_in_body", target == null ? null : body.contains(target));
       row.addProperty(
           "body_crossing", !crosses(site, target) ? null : body.contains(site) ? "exit" : "entry");

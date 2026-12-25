@@ -29,9 +29,9 @@ final class HighPcodeModel {
   static final class Operation extends Node {
     final PcodeOp source;
     final Block block;
-    final Integer blockOrder;
+    final int blockOrder;
 
-    Operation(PcodeOp source, Block block, Integer blockOrder, int index) {
+    Operation(PcodeOp source, Block block, int blockOrder, int index) {
       super("op" + index);
       this.source = source;
       this.block = block;
@@ -39,9 +39,8 @@ final class HighPcodeModel {
     }
 
     long relationshipCount() {
-      return (long) source.getNumInputs()
-          + (source.getOutput() == null ? 0 : 1)
-          + (block == null ? 0 : 1);
+      // Every operation links to its block.
+      return (long) source.getNumInputs() + (source.getOutput() == null ? 0 : 1) + 1;
     }
   }
 
@@ -200,14 +199,14 @@ final class HighPcodeModel {
     return block;
   }
 
-  private void operation(PcodeOp source, Block block, Integer blockOrder, TaskMonitor monitor)
+  private void operation(PcodeOp source, Block block, int blockOrder, TaskMonitor monitor)
       throws CancelledException {
     if (operationIndex.containsKey(source)) return;
     Operation op = new Operation(source, block, blockOrder, operations.size());
     operationIndex.put(source, op);
     operations.add(op);
     order.add(op);
-    if (block != null) block.operations.add(op);
+    block.operations.add(op);
     value(source.getOutput(), monitor);
     for (int i = 0; i < source.getNumInputs(); i++) {
       monitor.checkCancelled();

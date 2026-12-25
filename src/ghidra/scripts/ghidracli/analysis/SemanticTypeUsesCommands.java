@@ -9,11 +9,10 @@ import ghidra.app.decompiler.DecompileResults;
 import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.DataTypeComponent;
 import ghidra.program.model.listing.Function;
-import ghidra.program.model.pcode.EquateSymbol;
 import ghidra.program.model.pcode.HighSymbol;
-import ghidra.program.model.pcode.UnionFacetSymbol;
 import ghidra.util.exception.CancelledException;
 import ghidracli.function.FunctionQueries;
+import ghidracli.function.FunctionVariables;
 import ghidracli.query.AddressCodec;
 import ghidracli.session.ProgramSession;
 import ghidracli.types.StructureFields;
@@ -90,11 +89,7 @@ public final class SemanticTypeUsesCommands {
     while (symbols.hasNext()) {
       session.monitor().checkCancelled();
       HighSymbol symbol = symbols.next();
-      // The local map also includes constants and union-field annotations.
-      if (!visited.add(symbol)
-          || symbol.isGlobal()
-          || symbol instanceof EquateSymbol
-          || symbol instanceof UnionFacetSymbol) continue;
+      if (!visited.add(symbol) || !FunctionVariables.isVariable(symbol)) continue;
       JsonObject row = matcher.match(symbol.getDataType());
       if (row == null) continue;
       row.addProperty("kind", "variable");
