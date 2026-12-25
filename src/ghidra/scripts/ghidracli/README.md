@@ -132,6 +132,9 @@ fresh `JobTaskMonitor` per request and restores the script monitor in `finally`.
 Controls read snapshots/job records instead of the session. Switching resolves
 the project file before checking whether it is open: different files can have
 Programs with the same internal name.
+Inside `runtime` a command outcome is a sealed `CommandResponse`, success or
+failure; it is encoded into the wire envelope once, after the request boundary
+has added its receipts.
 Each queued job retains its optional request-level program selector. The session
 resolves and selects it on the original script thread before beginning the request
 transaction, so no other client can switch programs between selection and dispatch.

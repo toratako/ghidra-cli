@@ -25,7 +25,9 @@ final class JobRecord {
     startedAt = System.currentTimeMillis();
   }
 
-  void finish(boolean failed, String failure) {
+  /** failure is null when the command succeeded. */
+  void finish(String failure) {
+    boolean failed = failure != null;
     state =
         (monitor.wasCancelRequested() || monitor.isCancelled())
             ? (failed ? "cancelled" : "completed_after_cancel")

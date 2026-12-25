@@ -308,6 +308,10 @@ const SOURCES: &[(&str, &str)] = &[
         include_str!("../scripts/ghidracli/runtime/CommandDispatcher.java"),
     ),
     (
+        "ghidracli/runtime/CommandResponse.java",
+        include_str!("../scripts/ghidracli/runtime/CommandResponse.java"),
+    ),
+    (
         "ghidracli/runtime/JobRecord.java",
         include_str!("../scripts/ghidracli/runtime/JobRecord.java"),
     ),

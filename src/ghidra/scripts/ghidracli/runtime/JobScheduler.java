@@ -108,38 +108,25 @@ final class JobScheduler {
     TaskMonitor bridgeMonitor = session.monitor();
     session.setMonitor(record.monitor);
 
-    JsonObject result;
-    String responseStatus;
-    String failure = null;
+    CommandResponse response;
     try {
-      result = commands.execute(record.command, job.args, job.program);
-      result.addProperty("job_id", record.id);
-      responseStatus = result.has("status") ? result.get("status").getAsString() : "error";
-      if ("error".equals(responseStatus) && result.has("message")) {
-        failure = result.get("message").getAsString();
-      }
-    } catch (Exception e) {
-      failure = JsonProtocol.errorMessage(e);
-      responseStatus = "error";
-      result = errorResponse(failure);
-      result.addProperty("job_id", record.id);
-    } catch (Error e) {
-      if (JsonProtocol.isFatalError(e)) throw e;
-      failure = JsonProtocol.errorMessage(e);
-      responseStatus = "error";
-      result = errorResponse(failure);
-      result.addProperty("job_id", record.id);
+      response = commands.respond(record.command, job.args, job.program);
+    } catch (Exception | Error e) {
+      if (e instanceof Error error && JsonProtocol.isFatalError(error)) throw error;
+      response = new CommandResponse.Failure(JsonProtocol.errorMessage(e), null);
     } finally {
       session.setMonitor(bridgeMonitor);
       refreshBridgeSnapshot();
     }
 
+    JsonObject result = response.toWire();
+    result.addProperty("job_id", record.id);
     // Bind batch continuation to this job's final selection, before any
     // later job can change it. Controls and unexecuted jobs have no receipt.
     result.addProperty("selected_program", session.programPath());
     byte[] snapshot = results.snapshot(result);
     synchronized (lifecycleLock) {
-      record.finish("error".equals(responseStatus), failure);
+      record.finish(response instanceof CommandResponse.Failure failure ? failure.message() : null);
       activeJob = null;
       retainCompletedJob(record, snapshot);
     }

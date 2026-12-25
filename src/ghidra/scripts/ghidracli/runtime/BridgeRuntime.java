@@ -30,9 +30,9 @@ public final class BridgeRuntime {
         path = initialProgram;
         JsonObject args = new JsonObject();
         args.addProperty("program", initialProgram);
-        JsonObject response = commands.execute("open_program", args);
-        if (!"success".equals(response.get("status").getAsString())) {
-          throw new IllegalArgumentException(response.get("message").getAsString());
+        if (commands.respond("open_program", args, null)
+            instanceof CommandResponse.Failure failure) {
+          throw new IllegalArgumentException(failure.message());
         }
       }
       jobs.start();

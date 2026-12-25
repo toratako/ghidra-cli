@@ -1,8 +1,6 @@
 package ghidracli.runtime;
 
-import static ghidracli.protocol.JsonProtocol.errorResponse;
 import static ghidracli.protocol.JsonProtocol.errorResult;
-import static ghidracli.protocol.JsonProtocol.successResponse;
 
 import com.google.gson.JsonObject;
 import ghidra.util.exception.CancelledException;
@@ -41,6 +39,8 @@ import ghidracli.program.ProgramExportCommands;
 import ghidracli.program.ProgramRebaseCommands;
 import ghidracli.protocol.JsonProtocol;
 import ghidracli.query.AddressResolver;
+import ghidracli.runtime.CommandResponse.Failure;
+import ghidracli.runtime.CommandResponse.Success;
 import ghidracli.script.ScriptCommands;
 import ghidracli.session.ProgramSession;
 import ghidracli.symbol.BookmarkCommands;
@@ -361,27 +361,27 @@ final class CommandDispatcher {
     }
   }
 
+  /** Wire reply for callers without a program target; fixtures call this by reflection. */
   JsonObject execute(String command, JsonObject args) {
-    return execute(command, args, null);
+    return respond(command, args, null).toWire();
   }
 
-  JsonObject execute(String command, JsonObject args, String program) {
+  CommandResponse respond(String command, JsonObject args, String program) {
     Command entry = commands.getOrDefault(command, UNKNOWN);
     // An archive listing owns no Program state, even if the bridge already
     // has a Program open with pending edits. Keep it on the script lane but
     // do not select, transact, or save that unrelated Program.
     if (entry.boundary() == Boundary.NONE) {
-      if (program != null) return errorResponse("Archive listing does not accept a Program target");
-      JsonObject response = executeCommand(command, entry.handler(), args);
-      if (session.monitor().isCancelled()) {
-        if ("success".equals(response.get("status").getAsString()))
-          response = errorResponse("Command cancelled");
-        JsonObject detail =
-            response.has("detail") ? response.getAsJsonObject("detail") : new JsonObject();
-        detail.addProperty("cancelled", true);
-        response.add("detail", detail);
+      if (program != null) {
+        return new Failure("Archive listing does not accept a Program target", null);
       }
-      return response;
+      CommandResponse response = executeCommand(command, entry.handler(), args);
+      if (!session.monitor().isCancelled()) return response;
+      Failure failure =
+          response instanceof Failure failed ? failed : new Failure("Command cancelled", null);
+      JsonObject detail = failure.detail() == null ? new JsonObject() : failure.detail();
+      detail.addProperty("cancelled", true);
+      return new Failure(failure.message(), detail);
     }
     try {
       session.beginRequest(entry.boundary() == Boundary.ATOMIC, command, program);
@@ -398,47 +398,47 @@ final class CommandDispatcher {
         detail.addProperty("program", session.programPath());
       }
       detail = savedChanges(detail);
-      return errorResponse(JsonProtocol.errorMessage(e), detail);
+      return new Failure(JsonProtocol.errorMessage(e), detail);
     }
-    JsonObject response = executeCommand(command, entry.handler(), args);
+    CommandResponse response = executeCommand(command, entry.handler(), args);
     try {
-      boolean successful = "success".equals(response.get("status").getAsString());
-      ProgramSession.RequestOutcome outcome = session.finishRequest(successful);
-      if (outcome.rolledBack() && successful) {
-        JsonObject commandResponse = response;
-        response =
-            errorResponse(
-                outcome.cancelled()
-                    ? "Command cancelled"
-                    : "Ghidra aborted the command transaction");
+      ProgramSession.RequestOutcome outcome = session.finishRequest(response instanceof Success);
+      if (outcome.rolledBack() && response instanceof Success success) {
         JsonObject detail = new JsonObject();
         if (entry.reportsCompletion()) {
-          JsonObject receipt = commandResponse.getAsJsonObject("data");
           for (String field : new String[] {"mode", "program", "start", "end"}) {
-            if (receipt.has(field)) detail.add(field, receipt.get(field));
+            if (success.data().has(field)) detail.add(field, success.data().get(field));
           }
           detail.addProperty("completed", false);
         }
-        detail.add("command_response", commandResponse);
-        response.add("detail", detail);
+        detail.add("command_response", success.toWire());
+        response =
+            new Failure(
+                outcome.cancelled()
+                    ? "Command cancelled"
+                    : "Ghidra aborted the command transaction",
+                detail);
       }
-      if ("error".equals(response.get("status").getAsString())) {
-        JsonObject detail =
-            response.has("detail") ? response.getAsJsonObject("detail") : new JsonObject();
-        if (entry.reportsCompletion()) detail.addProperty("saved", outcome.saved());
-        if (outcome.rolledBack()) detail.addProperty("rolled_back", true);
-        if (outcome.saved()) detail = savedChanges(detail);
-        if (outcome.cancelled()) detail.addProperty("cancelled", true);
-        // Capture identity on the program lane. A later bridge_info
-        // query could observe another client's program selection.
-        if (outcome.rolledBack() && session.program() != null)
-          detail.addProperty("program", session.programPath());
-        if (detail.size() != 0) response.add("detail", detail);
-      } else if (entry.reportsCompletion()) {
-        // The save boundary completed, including when no write was necessary.
-        response.getAsJsonObject("data").addProperty("saved", true);
-      }
-      return response;
+      return switch (response) {
+        case Success success -> {
+          // The save boundary completed, including when no write was necessary.
+          if (entry.reportsCompletion()) success.data().addProperty("saved", true);
+          yield success;
+        }
+        case Failure failure -> {
+          JsonObject detail = failure.detail() == null ? new JsonObject() : failure.detail();
+          if (entry.reportsCompletion()) detail.addProperty("saved", outcome.saved());
+          if (outcome.rolledBack()) detail.addProperty("rolled_back", true);
+          if (outcome.saved()) detail = savedChanges(detail);
+          if (outcome.cancelled()) detail.addProperty("cancelled", true);
+          // Capture identity on the program lane. A later bridge_info
+          // query could observe another client's program selection.
+          if (outcome.rolledBack() && session.program() != null)
+            detail.addProperty("program", session.programPath());
+          boolean bare = failure.detail() == null && detail.size() == 0;
+          yield new Failure(failure.message(), bare ? null : detail);
+        }
+      };
     } catch (ProgramSession.SaveFailure e) {
       return saveFailure(command, response, e);
     } catch (Exception | Error e) {
@@ -448,24 +448,24 @@ final class CommandDispatcher {
       detail.addProperty("transaction_failed", true);
       if (session.monitor().isCancelled()) detail.addProperty("cancelled", true);
       if (session.program() != null) detail.addProperty("program", session.programPath());
-      detail.add("command_response", response);
+      detail.add("command_response", response.toWire());
       detail = savedChanges(detail);
-      return errorResponse(
+      return new Failure(
           "Could not finish command transaction: " + JsonProtocol.errorMessage(e), detail);
     }
   }
 
-  private JsonObject saveFailure(
-      String command, JsonObject response, ProgramSession.SaveFailure failure) {
+  private Failure saveFailure(
+      String command, CommandResponse response, ProgramSession.SaveFailure failure) {
     JsonObject detail = new JsonObject();
     detail.addProperty("saved", false);
     detail.addProperty("save_failed", true);
     detail.addProperty("command", command);
     if (session.monitor().isCancelled()) detail.addProperty("cancelled", true);
     if (session.program() != null) detail.addProperty("program", session.programPath());
-    if (response != null) detail.add("command_response", response);
+    if (response != null) detail.add("command_response", response.toWire());
     detail = savedChanges(detail);
-    return errorResponse(
+    return new Failure(
         "Auto-save failed: "
             + failure.getMessage()
             + ". Changes may remain in memory. Retry `ghidra-cli program save` for this project/program; "
@@ -482,12 +482,12 @@ final class CommandDispatcher {
     return detail;
   }
 
-  private JsonObject executeCommand(String command, Handler handler, JsonObject args) {
+  private CommandResponse executeCommand(String command, Handler handler, JsonObject args) {
     try {
       session.monitor().checkCancelled();
       JsonObject result = handler.handle(args);
       if (result == null) {
-        return errorResponse("Unknown command: " + command);
+        return new Failure("Unknown command: " + command, null);
       }
 
       if (result.has("error")) {
@@ -504,15 +504,13 @@ final class CommandDispatcher {
             detail.add(field.getKey(), field.getValue());
           }
         }
-        return errorResponse(result.get("error").getAsString(), detail.size() == 0 ? null : detail);
+        return new Failure(result.get("error").getAsString(), detail.size() == 0 ? null : detail);
       }
 
-      return successResponse(result);
-    } catch (Exception e) {
-      return errorResponse(JsonProtocol.errorMessage(e), JsonProtocol.errorDetail(e));
-    } catch (Error e) {
-      if (JsonProtocol.isFatalError(e)) throw e;
-      return errorResponse(JsonProtocol.errorMessage(e));
+      return new Success(result);
+    } catch (Exception | Error e) {
+      if (e instanceof Error error && JsonProtocol.isFatalError(error)) throw error;
+      return new Failure(JsonProtocol.errorMessage(e), JsonProtocol.errorDetail(e));
     }
   }
 }

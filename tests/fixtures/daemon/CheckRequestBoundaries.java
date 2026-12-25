@@ -104,10 +104,12 @@ public class CheckRequestBoundaries extends GhidraScript {
     // An archive listing owns no Program state: no transaction and no selection.
     JsonObject listing = command("type_archive_list");
     check(starts == 0 && !rolledBack(listing), listing.toString());
-    JsonObject targeted =
-        (JsonObject)
-            targetedExecute.invoke(
-                dispatcher, "type_archive_list", new JsonObject(), "/absent-program");
+    Object reply =
+        targetedExecute.invoke(
+            dispatcher, "type_archive_list", new JsonObject(), "/absent-program");
+    Method encode = reply.getClass().getMethod("toWire");
+    encode.setAccessible(true);
+    JsonObject targeted = (JsonObject) encode.invoke(reply);
     check(
         starts == 0
             && "Archive listing does not accept a Program target"
@@ -199,7 +201,7 @@ public class CheckRequestBoundaries extends GhidraScript {
       execute.setAccessible(true);
       targetedExecute =
           dispatcherClass.getDeclaredMethod(
-              "execute", String.class, JsonObject.class, String.class);
+              "respond", String.class, JsonObject.class, String.class);
       targetedExecute.setAccessible(true);
       try {
         checkBoundaries();

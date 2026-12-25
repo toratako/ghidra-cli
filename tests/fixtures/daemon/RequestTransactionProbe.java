@@ -67,6 +67,12 @@ public class RequestTransactionProbe extends GhidraScript {
     if (!condition) throw new IllegalStateException(message);
   }
 
+  private static JsonObject wire(Object response) throws Exception {
+    Method encode = response.getClass().getMethod("toWire");
+    encode.setAccessible(true);
+    return (JsonObject) encode.invoke(response);
+  }
+
   private JsonObject command(String command, JsonObject args) throws Exception {
     return (JsonObject) execute.invoke(dispatcher, command, args);
   }
@@ -1438,7 +1444,7 @@ public class RequestTransactionProbe extends GhidraScript {
     Method targetedExecute =
         dispatcher
             .getClass()
-            .getDeclaredMethod("execute", String.class, JsonObject.class, String.class);
+            .getDeclaredMethod("respond", String.class, JsonObject.class, String.class);
     targetedExecute.setAccessible(true);
     String previouslySaved = liveComment(CodeUnit.PRE_COMMENT);
     savesToFail = 1;
@@ -1501,7 +1507,7 @@ public class RequestTransactionProbe extends GhidraScript {
     Throwable selectorFailure = null;
     try {
       response =
-          (JsonObject)
+          wire(
               targetedExecute.invoke(
                   dispatcher,
                   mode.equals("selector-save-failure") ? "program_save" : "comment_set",
@@ -1510,7 +1516,7 @@ public class RequestTransactionProbe extends GhidraScript {
                           ? "committed-before-finish-assertion"
                           : "must-not-change-target",
                       commitBeforeAssertion ? "PRE" : "invalid"),
-                  target.getPathname());
+                  target.getPathname()));
     } catch (InvocationTargetException failure) {
       selectorFailure = failure.getCause();
     } finally {
@@ -1628,9 +1634,9 @@ public class RequestTransactionProbe extends GhidraScript {
           // listeners. Do not invent successful cleanup when that
           // callback interrupted it; keep target and pending edits.
           JsonObject blocked =
-              (JsonObject)
+              wire(
                   targetedExecute.invoke(
-                      dispatcher, "program_info", new JsonObject(), previousFile.getPathname());
+                      dispatcher, "program_info", new JsonObject(), previousFile.getPathname()));
           JsonObject blockedDetail = failed(blocked);
           check(
               blockedDetail.get("save_failed").getAsBoolean()
@@ -1649,13 +1655,13 @@ public class RequestTransactionProbe extends GhidraScript {
         // Selection saves before its command transaction starts. A stale
         // wrapper for the already-ended native root must not block it.
         success(
-            (JsonObject)
+            wire(
                 targetedExecute.invoke(
-                    dispatcher, "program_info", new JsonObject(), previousFile.getPathname()));
+                    dispatcher, "program_info", new JsonObject(), previousFile.getPathname())));
         success(
-            (JsonObject)
+            wire(
                 targetedExecute.invoke(
-                    dispatcher, "program_info", new JsonObject(), target.getPathname()));
+                    dispatcher, "program_info", new JsonObject(), target.getPathname())));
       } else {
         check(
             detail.get("rolled_back").getAsBoolean() && !detail.has("save_failed"),
@@ -1683,17 +1689,17 @@ public class RequestTransactionProbe extends GhidraScript {
     }
 
     JsonObject rejected =
-        (JsonObject)
+        wire(
             targetedExecute.invoke(
-                dispatcher, "program_info", new JsonObject(), target.getPathname() + "/absent");
+                dispatcher, "program_info", new JsonObject(), target.getPathname() + "/absent"));
     JsonObject rejectedDetail = failed(rejected);
     check(
         rejectedDetail == null || !rejectedDetail.has("partial_changes_saved"),
         "Selector inherited prior request save receipt: " + rejected);
     JsonObject selectedResponse =
-        (JsonObject)
+        wire(
             targetedExecute.invoke(
-                dispatcher, "program_info", new JsonObject(), target.getPathname());
+                dispatcher, "program_info", new JsonObject(), target.getPathname()));
     success(selectedResponse);
     check(selected.getDomainFile().equals(target), "Successful selector did not open target");
     session.getClass().getMethod("open", DomainFile.class).invoke(session, previousFile);
