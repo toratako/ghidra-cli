@@ -135,6 +135,7 @@ public final class AddressCodec {
       row.addProperty("end", format(range.getMaxAddress()));
       result.add(row);
     }
+    monitor.checkCancelled();
     return result;
   }
 
