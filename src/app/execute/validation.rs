@@ -1,6 +1,6 @@
 //! Locally checkable command syntax, shared by standalone runs and batch preflight.
 
-use super::{memory, scripts, symbols, type_archives};
+use super::{memory, scripts, selector::Selector, type_archives};
 use crate::address::ExplicitAddress;
 use crate::cli::{self, Commands};
 
@@ -11,7 +11,13 @@ pub(in crate::app) fn validate_command_syntax(command: &Commands) -> anyhow::Res
         require_explicit_address(address)?;
     }
     if let Some((address, where_expr)) = target_selector(command) {
-        symbols::parse_selector(address, where_expr)?;
+        if let Some(address) = address {
+            anyhow::ensure!(
+                ExplicitAddress::parse(address).is_some(),
+                "Invalid --address '{address}': use a 0x-prefixed address"
+            );
+        }
+        Selector::parse(where_expr)?;
     }
     Ok(())
 }

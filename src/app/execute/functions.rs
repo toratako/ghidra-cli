@@ -1,5 +1,6 @@
 //! Function dispatch and guarded decompiler-variable selection.
 
+use super::selector::Selector;
 use crate::cli::{self, FunctionCommands};
 use crate::ipc::client::BridgeClient;
 use anyhow::Context;
@@ -191,41 +192,26 @@ fn with_type_bindings(mut args: Value, type_bindings: &cli::SignatureTypeBinding
     args
 }
 
-/// A --where expression selects from the full list, before any output projection or limit.
 /// The bridge revalidates this snapshot; stale selections are never replayed.
 fn resolve_variable(
     client: &BridgeClient,
     selection: &cli::FunctionVarSelection,
 ) -> anyhow::Result<Option<Value>> {
-    let Some(expression) = selection.where_expr.as_deref() else {
+    let Some(selector) = Selector::parse(selection.where_expr.as_deref())? else {
         return Ok(None);
     };
-    let filter = crate::filter::Filter::parse(expression)
-        .map_err(crate::app::output::describe_selector_error)?;
     let response = client.function_var_list(&selection.target)?;
     let rows = response["variables"]
         .as_array()
         .context("Missing variable list rows")?;
-    let mut matches = Vec::new();
-    for row in rows {
-        if row["name"].as_str() == Some(selection.var_name.as_str())
-            && filter
-                .evaluate(row)
-                .map_err(crate::app::output::describe_selector_error)?
-        {
-            matches.push(row);
-        }
-    }
-    anyhow::ensure!(
-        !matches.is_empty(),
-        "No variable named '{}' matches --where '{}'",
-        selection.var_name,
-        expression
-    );
+    let name = selection.var_name.as_str();
+    let matches = selector.select(
+        rows.iter().filter(|row| row["name"].as_str() == Some(name)),
+        format_args!("No variable named '{name}' matches"),
+    )?;
     anyhow::ensure!(
         matches.len() == 1,
-        "Variable '{}' matches {} candidates: {}. Use a narrower --where to select one",
-        selection.var_name,
+        "Variable '{name}' matches {} candidates: {}. Use a narrower --where to select one",
         matches.len(),
         serde_json::to_string(&matches)?
     );

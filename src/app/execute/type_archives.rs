@@ -1,22 +1,18 @@
 //! Archive paths and guarded root selection are resolved in the invoking client.
 
-use crate::app::output::describe_selector_error;
+use super::selector::Selector;
 use crate::cli::{TypeArchiveInspectArgs, TypeArchiveTransferArgs};
-use crate::filter::Filter;
 use crate::ipc::client::BridgeClient;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-pub(super) fn parse_selection(args: &TypeArchiveTransferArgs) -> Result<Option<Filter>> {
+pub(super) fn parse_selection(args: &TypeArchiveTransferArgs) -> Result<Option<Selector<'_>>> {
     anyhow::ensure!(
         args.all != args.where_expr.is_some(),
         "Specify exactly one of --where or --all"
     );
-    args.where_expr
-        .as_deref()
-        .map(|expression| Filter::parse(expression).map_err(describe_selector_error))
-        .transpose()
+    Selector::parse(args.where_expr.as_deref())
 }
 
 pub(super) fn inspect(client: &BridgeClient, args: &TypeArchiveInspectArgs) -> Result<Value> {
@@ -34,7 +30,7 @@ pub(super) fn transfer(
     args: &TypeArchiveTransferArgs,
     import: bool,
 ) -> Result<Value> {
-    let filter = parse_selection(args)?;
+    let selector = parse_selection(args)?;
     let file = if import {
         input_path(&args.file)?
     } else {
@@ -42,7 +38,7 @@ pub(super) fn transfer(
     };
     let file = wire_path(&file)?;
     let mut request = json!({"file": file});
-    if let Some(filter) = filter {
+    if let Some(selector) = selector {
         let candidates = client.send_command(
             "type_gdt_candidates",
             Some(if import {
@@ -57,21 +53,15 @@ pub(super) fn transfer(
         let source = candidates["source"]
             .as_object()
             .context("Bridge did not return GDT selection source guard")?;
-        let mut paths = Vec::new();
-        for row in rows {
-            if filter.evaluate(row).map_err(describe_selector_error)? {
-                paths.push(
-                    row["path"]
-                        .as_str()
-                        .context("Bridge did not return a selected type path")?,
-                );
-            }
-        }
-        anyhow::ensure!(
-            !paths.is_empty(),
-            "No types match --where '{}'",
-            args.where_expr.as_deref().unwrap_or_default()
-        );
+        let paths = selector
+            .select(rows, "No types match")?
+            .into_iter()
+            .map(|row| {
+                row["path"]
+                    .as_str()
+                    .context("Bridge did not return a selected type path")
+            })
+            .collect::<Result<Vec<_>>>()?;
         request["paths"] = json!(paths);
         request["source"] = json!(source);
     } else {

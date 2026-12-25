@@ -1,9 +1,8 @@
 //! Symbol dispatch and guarded target selection shared by symbol mutations.
 
+use super::selector::Selector;
 use crate::address::{ExplicitAddress, Offset};
-use crate::app::output::describe_selector_error;
 use crate::cli::{RenameArgs, SymbolCommands};
-use crate::filter;
 use crate::ipc::client::BridgeClient;
 
 pub(super) fn execute(
@@ -98,43 +97,25 @@ fn resolve_symbol_targets(
     where_expr: Option<&str>,
     all: bool,
 ) -> anyhow::Result<Vec<serde_json::Value>> {
-    let filter = parse_selector(address, where_expr)?;
+    let selector = Selector::parse(where_expr)?;
     let response = client.symbol_get_by_name(name)?;
-    let mut candidates: Vec<serde_json::Value> = response
-        .get("symbols")
-        .and_then(|s| s.as_array())
-        .cloned()
-        .unwrap_or_default();
+    let mut candidates: Vec<_> = response["symbols"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .collect();
+    anyhow::ensure!(!candidates.is_empty(), "Symbol not found: {name}");
 
-    if candidates.is_empty() {
-        anyhow::bail!("Symbol not found: {}", name);
+    if let Some(address) = address {
+        candidates.retain(|symbol| address_matches(symbol, address));
+        anyhow::ensure!(
+            !candidates.is_empty(),
+            "No symbol named '{name}' at address {address}"
+        );
     }
-
-    if let Some(addr) = address {
-        candidates.retain(|symbol| address_matches(symbol, addr));
-        if candidates.is_empty() {
-            anyhow::bail!("No symbol named '{}' at address {}", name, addr);
-        }
-    }
-
-    if let Some((expression, parsed)) = where_expr.zip(filter) {
-        let mut selected = Vec::new();
-        for candidate in candidates {
-            if parsed
-                .evaluate(&candidate)
-                .map_err(describe_selector_error)?
-            {
-                selected.push(candidate);
-            }
-        }
-        candidates = selected;
-        if candidates.is_empty() {
-            anyhow::bail!(
-                "No symbol named '{}' matches --where '{}'",
-                name,
-                expression
-            );
-        }
+    if let Some(selector) = selector {
+        candidates =
+            selector.select(candidates, format_args!("No symbol named '{name}' matches"))?;
     }
 
     if candidates.len() > 1 && !all {
@@ -158,31 +139,11 @@ fn resolve_symbol_targets(
         );
     }
 
-    if candidates
-        .iter()
-        .any(|s| s.get("id").and_then(|id| id.as_str()).is_none())
-    {
-        anyhow::bail!(
-            "Bridge did not return stable symbol IDs; restart the bridge before mutating symbols"
-        );
-    }
-    Ok(candidates)
-}
-
-pub(super) fn parse_selector(
-    address: Option<&str>,
-    where_expr: Option<&str>,
-) -> anyhow::Result<Option<filter::Filter>> {
-    if let Some(address) = address {
-        anyhow::ensure!(
-            ExplicitAddress::parse(address).is_some(),
-            "Invalid --address '{}': use a 0x-prefixed address",
-            address
-        );
-    }
-    where_expr
-        .map(|expression| filter::Filter::parse(expression).map_err(describe_selector_error))
-        .transpose()
+    anyhow::ensure!(
+        candidates.iter().all(|symbol| symbol["id"].is_string()),
+        "Bridge did not return stable symbol IDs; restart the bridge before mutating symbols"
+    );
+    Ok(candidates.into_iter().cloned().collect())
 }
 
 fn address_matches(symbol: &serde_json::Value, requested: &str) -> bool {

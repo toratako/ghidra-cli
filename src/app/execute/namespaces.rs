@@ -1,5 +1,6 @@
 //! Namespace dispatch and guarded selection independent of display queries.
 
+use super::selector::Selector;
 use crate::cli::NamespaceCommands;
 use crate::ipc::client::BridgeClient;
 use anyhow::Context;
@@ -61,7 +62,7 @@ fn resolve_target(
     path: &str,
     where_expr: Option<&str>,
 ) -> anyhow::Result<Value> {
-    let predicate = super::symbols::parse_selector(None, where_expr)?;
+    let selector = Selector::parse(where_expr)?;
     let response = client.send_command("namespace_list", None)?;
     let rows = response["namespaces"]
         .as_array()
@@ -71,22 +72,9 @@ fn resolve_target(
         .filter(|row| row["path"].as_str() == Some(path))
         .collect();
     anyhow::ensure!(!candidates.is_empty(), "Namespace not found: {path}");
-    if let Some((expression, predicate)) = where_expr.zip(predicate) {
-        let mut selected = Vec::new();
-        for candidate in candidates {
-            if predicate
-                .evaluate(candidate)
-                .map_err(crate::app::output::describe_selector_error)?
-            {
-                selected.push(candidate);
-            }
-        }
-        candidates = selected;
-        anyhow::ensure!(
-            !candidates.is_empty(),
-            "No namespace at '{path}' matches --where '{}'",
-            expression
-        );
+    if let Some(selector) = selector {
+        candidates =
+            selector.select(candidates, format_args!("No namespace at '{path}' matches"))?;
     }
     if candidates.len() != 1 {
         let details = candidates

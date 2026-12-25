@@ -7,6 +7,7 @@ mod program;
 mod references;
 mod scripts;
 mod search;
+mod selector;
 mod symbols;
 mod type_archives;
 mod types;
