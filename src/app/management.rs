@@ -10,8 +10,11 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 /// Bridge lifecycle and health. None of these auto-start a bridge for another command.
-pub(super) fn handle_bridge_command(cli: &Cli, command: &BridgeCommands) -> anyhow::Result<()> {
-    let output = Output::new(cli);
+pub(super) fn handle_bridge_command(
+    cli: &Cli,
+    command: &BridgeCommands,
+    output: Output,
+) -> anyhow::Result<()> {
     let config = load_config(&cli.projects_dir)?;
     let project_path = resolve_project_path(&cli.project, &config)?;
     let program = || {
@@ -31,8 +34,11 @@ pub(super) fn handle_bridge_command(cli: &Cli, command: &BridgeCommands) -> anyh
     output.result(&result, result["message"].as_str().unwrap_or_default())
 }
 
-pub(super) fn handle_job_command(cli: &Cli, command: &JobCommands) -> anyhow::Result<()> {
-    let output = Output::new(cli);
+pub(super) fn handle_job_command(
+    cli: &Cli,
+    command: &JobCommands,
+    output: Output,
+) -> anyhow::Result<()> {
     let config = load_config(&cli.projects_dir)?;
     let project_path = resolve_project_path(&cli.project, &config)?;
     match command {
@@ -131,9 +137,8 @@ fn bridge_stop(project_path: &Path, output: Output) -> anyhow::Result<Value> {
 }
 
 /// Flush pending changes in place; a stopped bridge has nothing pending.
-pub(super) fn handle_program_save(cli: Cli) -> anyhow::Result<()> {
-    let output = Output::new(&cli);
-    let (result, message) = program_save_result(&cli, &ProgramSelection::default())?;
+pub(super) fn handle_program_save(cli: &Cli, output: Output) -> anyhow::Result<()> {
+    let (result, message) = program_save_result(cli, &ProgramSelection::default())?;
     output.result(&result, &message)
 }
 
@@ -238,7 +243,7 @@ fn job_query(project_path: &Path, job_id: Option<&str>, output: Output) -> anyho
     } else {
         client.status()?
     };
-    if output.json {
+    if output.format.is_json() {
         output.result(&jobs, "")?;
     } else if let Some(job) = jobs.get("job") {
         write_stdout(&format_bridge_job("Job", job))?;
@@ -312,7 +317,7 @@ fn format_bridge_job(label: &str, job: &serde_json::Value) -> String {
 fn job_cancel(project_path: &Path, job_id: Option<&str>, output: Output) -> anyhow::Result<()> {
     let (_, client) = running_bridge(project_path, "")?;
     let result = client.cancel_job(job_id)?;
-    if output.json {
+    if output.format.is_json() {
         output.result(&result, "")?;
     } else {
         let id = result
@@ -338,7 +343,7 @@ fn job_result(project_path: &Path, job_id: &str, output: Output) -> anyhow::Resu
         ". Job results are retained only while that bridge is running.",
     )?;
     let result = client.job_result(job_id)?;
-    if output.json {
+    if output.format.is_json() {
         output.result(&result, "")?;
     } else {
         write_stdout(&format!(

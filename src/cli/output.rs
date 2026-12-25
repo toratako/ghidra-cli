@@ -22,6 +22,28 @@ pub enum OutputFormat {
     C,
 }
 
+impl OutputFormat {
+    /// What the flags ask for: `--format`, then `--pretty`, then `--json`.
+    pub fn requested(format: Option<Self>, json: bool, pretty: bool) -> Option<Self> {
+        format
+            .or(pretty.then_some(Self::Json))
+            .or(json.then_some(Self::JsonCompact))
+    }
+
+    /// Whether results and diagnostics are read by a program rather than a person.
+    pub fn is_json(self) -> bool {
+        matches!(self, Self::Json | Self::JsonCompact | Self::JsonStream)
+    }
+
+    /// One JSON document in this format's layout.
+    pub fn json_text(self, value: &impl Serialize) -> serde_json::Result<String> {
+        match self {
+            Self::Json => serde_json::to_string_pretty(value),
+            _ => serde_json::to_string(value),
+        }
+    }
+}
+
 impl std::str::FromStr for OutputFormat {
     type Err = GhidraError;
 

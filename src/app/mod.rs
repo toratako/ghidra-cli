@@ -25,8 +25,7 @@ use result::{CommandResult, ResultShape};
 use workflow::BridgeExecution;
 
 /// Run a command, starting the bridge if needed.
-pub(super) fn run_command(cli: Cli) -> anyhow::Result<()> {
-    let output = Output::new(&cli);
+pub(super) fn run_command(cli: Cli, output: Output) -> anyhow::Result<()> {
     match &cli.command {
         Commands::Doctor { runtime } => handle_doctor(&cli.projects_dir, *runtime, output),
         Commands::Config(cmd) => handle_config_command(cmd.clone(), output),
@@ -36,11 +35,11 @@ pub(super) fn run_command(cli: Cli) -> anyhow::Result<()> {
             &cli.projects_dir,
             output,
         ),
-        Commands::Bridge(command) => handle_bridge_command(&cli, command),
-        Commands::Job(command) => handle_job_command(&cli, command),
+        Commands::Bridge(command) => handle_bridge_command(&cli, command, output),
+        Commands::Job(command) => handle_job_command(&cli, command, output),
         // Saving a stopped project is a no-op; do not auto-start it.
-        Commands::Program(cli::ProgramCommands::Save(_)) => handle_program_save(cli),
-        _ => run_with_bridge(cli),
+        Commands::Program(cli::ProgramCommands::Save(_)) => handle_program_save(&cli, output),
+        _ => run_with_bridge(&cli, output),
     }
 }
 
@@ -57,7 +56,7 @@ fn is_local(command: &Commands) -> bool {
 }
 
 /// Run a command that requires the bridge.
-fn run_with_bridge(cli: Cli) -> anyhow::Result<()> {
+fn run_with_bridge(cli: &Cli, output: Output) -> anyhow::Result<()> {
     crate::timeout::validate_bridge_budgets()?;
     let result = (|| {
         let prepared = if let Commands::Batch(args) = &cli.command {
@@ -88,10 +87,10 @@ fn run_with_bridge(cli: Cli) -> anyhow::Result<()> {
         } else {
             None
         };
-        BridgeExecution::default().execute(&cli, prepared.as_ref(), false)
+        BridgeExecution::default().execute(cli, output, prepared.as_ref(), false)
     })();
     match result {
-        Ok(result) => output::print_result(&cli, result),
+        Ok(result) => output.print(&cli.command, result),
         Err(error) => {
             let Some(failure) = error.downcast_ref::<batch::BatchFailure>() else {
                 return Err(error);
@@ -99,8 +98,8 @@ fn run_with_bridge(cli: Cli) -> anyhow::Result<()> {
             // A batch report is a result even when some rows failed. Only
             // the outer invocation writes it; nested reports stay in rows.
             let mut report = failure.report.to_json();
-            output::print_result(
-                &cli,
+            output.print(
+                &cli.command,
                 CommandResult {
                     value: report.clone(),
                     query: Query::default(),

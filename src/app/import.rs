@@ -7,6 +7,7 @@ use options::build_oneshot_import_options;
 pub(super) use options::validate_options;
 use progress::ImportProgress;
 
+use super::output::Output;
 use super::project::project_has_program_data;
 use crate::cli::{Cli, ImportArgs};
 use crate::ghidra::bridge::{self, BridgeStartMode};
@@ -26,6 +27,7 @@ enum Route {
 
 pub(super) fn run_import(
     cli: &Cli,
+    output: Output,
     args: &ImportArgs,
     project_path: &Path,
     installation: &Installation,
@@ -34,6 +36,7 @@ pub(super) fn run_import(
     let mut progress = ImportProgress::new(args.no_analyze);
     run_import_steps(
         cli,
+        output,
         args,
         project_path,
         installation,
@@ -45,13 +48,13 @@ pub(super) fn run_import(
 
 fn run_import_steps(
     cli: &Cli,
+    output: Output,
     args: &ImportArgs,
     project_path: &Path,
     installation: &Installation,
     progress: &mut ImportProgress,
     selection: &ProgramSelection,
 ) -> anyhow::Result<serde_json::Value> {
-    let output = crate::app::Output::new(cli);
     let binary_path = PathBuf::from(&args.binary);
     anyhow::ensure!(binary_path.is_file(), "Binary not found: {}", args.binary);
     // The importer derives the default saved name from this path. Resolve the

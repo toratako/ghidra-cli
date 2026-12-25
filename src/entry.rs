@@ -2,7 +2,8 @@
 
 use crate::app::{self, run_command};
 use crate::cli::Cli;
-use crate::{error, format};
+use crate::error;
+use crate::format::{auto_detect_format, OutputFormat};
 use clap::Parser;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -62,8 +63,8 @@ pub fn run() {
     let verbose = cli.verbose;
     let output = app::Output::new(&cli);
 
-    if let Err(e) = run_command(cli) {
-        let (code, diagnostic) = format_error(&e, output, verbose);
+    if let Err(e) = run_command(cli, output) {
+        let (code, diagnostic) = format_error(&e, output.format, verbose);
         use std::io::Write;
         let _ = writeln!(std::io::stderr().lock(), "{diagnostic}");
         std::process::exit(code);
@@ -81,14 +82,14 @@ fn parse_cli() -> Cli {
             // A failed parse has no Cli. Recover only presentation options, stopping
             // at `--` so script arguments and operands never select our output mode.
             use std::io::{IsTerminal, Write};
-            let output = parser_diagnostic_output(&args, std::io::stdout().is_terminal());
-            if output.json {
+            let format = parser_diagnostic_format(&args, std::io::stdout().is_terminal());
+            if format.is_json() {
                 let value = serde_json::json!({"status": "error", "message": error.to_string(), "exit_code": error.exit_code()});
                 let _ = writeln!(
                     std::io::stderr().lock(),
                     "{}",
-                    output
-                        .json_string(&value)
+                    format
+                        .json_text(&value)
                         .expect("parser error is serializable")
                 );
                 std::process::exit(error.exit_code());
@@ -98,9 +99,8 @@ fn parse_cli() -> Cli {
     }
 }
 
-fn parser_diagnostic_output(args: &[std::ffi::OsString], stdout_terminal: bool) -> app::Output {
-    let mut output = app::Output::diagnostic(!stdout_terminal, false, false);
-    let mut format = None;
+fn parser_diagnostic_format(args: &[std::ffi::OsString], stdout_terminal: bool) -> OutputFormat {
+    let (mut format, mut json, mut pretty) = (None, false, false);
     let mut args = args
         .iter()
         .skip(1)
@@ -108,10 +108,9 @@ fn parser_diagnostic_output(args: &[std::ffi::OsString], stdout_terminal: bool) 
         .peekable();
     while let Some(arg) = args.next() {
         if arg == "--json" {
-            output.json = true;
+            json = true;
         } else if arg == "--pretty" {
-            output.json = true;
-            output.pretty = true;
+            pretty = true;
         } else if arg == "--format" {
             // A missing value must leave the following switch visible to this
             // diagnostic scanner, just as clap leaves it as a separate token.
@@ -120,32 +119,24 @@ fn parser_diagnostic_output(args: &[std::ffi::OsString], stdout_terminal: bool) 
                 .and_then(|arg| arg.to_str())
                 .filter(|value| !value.starts_with('-'))
             {
-                format = value.parse::<format::OutputFormat>().ok();
+                format = value.parse().ok();
                 args.next();
             }
         } else if let Some(value) = arg.to_str().and_then(|arg| arg.strip_prefix("--format=")) {
-            format = value.parse::<format::OutputFormat>().ok();
+            format = value.parse().ok();
         }
     }
-    if let Some(format) = format {
-        output.json = matches!(
-            format,
-            format::OutputFormat::Json
-                | format::OutputFormat::JsonCompact
-                | format::OutputFormat::JsonStream
-        );
-        output.pretty = matches!(format, format::OutputFormat::Json);
-    }
-    output
+    OutputFormat::requested(format, json, pretty)
+        .unwrap_or_else(|| auto_detect_format(stdout_terminal))
 }
 
-fn format_error(error: &anyhow::Error, output: app::Output, verbose: u8) -> (i32, String) {
+fn format_error(error: &anyhow::Error, format: OutputFormat, verbose: u8) -> (i32, String) {
     let detail = error::diagnostic_detail(error);
     let facts = error::Facts::read(error, &detail);
     let code = facts.exit_code();
     let detail = detail.as_object().filter(|map| !map.is_empty());
     let message = error::message(error);
-    if output.json {
+    if format.is_json() {
         let mut value = serde_json::json!({
             "status": if facts.timed_out { "timeout" } else if facts.result_pending { "pending" } else { "error" },
             "message": message,
@@ -156,8 +147,8 @@ fn format_error(error: &anyhow::Error, output: app::Output, verbose: u8) -> (i32
         }
         (
             code,
-            output
-                .json_string(&value)
+            format
+                .json_text(&value)
                 .expect("error JSON is serializable"),
         )
     } else {
@@ -203,13 +194,12 @@ mod tests {
 
     #[test]
     fn structured_errors_preserve_detail_and_timeout_exit_code() {
-        for pretty in [false, true] {
-            let output = app::Output::diagnostic(true, pretty, false);
+        for format in [OutputFormat::JsonCompact, OutputFormat::Json] {
             let error = anyhow::Error::new(ipc::protocol::BridgeCommandError {
                 message: "function already exists".to_string(),
                 detail: json!({"entry": "00401000", "name": "main"}),
             });
-            let (code, text) = format_error(&error, output, 0);
+            let (code, text) = format_error(&error, format, 0);
             let value: Value = serde_json::from_str(&text).unwrap();
             assert_eq!(code, 1);
             assert_eq!(value["detail"]["entry"], "00401000");
@@ -217,7 +207,7 @@ mod tests {
                 command: "analysis_run".to_string(),
                 timeout_secs: 30,
             });
-            let (code, text) = format_error(&timeout, output, 0);
+            let (code, text) = format_error(&timeout, format, 0);
             let value: Value = serde_json::from_str(&text).unwrap();
             assert_eq!(code, 75);
             assert_eq!(value["exit_code"], 75);
@@ -237,24 +227,24 @@ mod tests {
         ])
         .unwrap();
         let output = app::Output::new(&cli);
-        let (_, text) = format_error(&anyhow::anyhow!("failed operation"), output, 0);
+        let (_, text) = format_error(&anyhow::anyhow!("failed operation"), output.format, 0);
         assert_eq!(text, "Error: failed operation");
     }
 
     #[test]
     fn missing_format_value_does_not_consume_explicit_json_switch() {
-        for (switch, pretty) in [("--json", false), ("--pretty", true)] {
+        for (switch, format) in [
+            ("--json", OutputFormat::JsonCompact),
+            ("--pretty", OutputFormat::Json),
+        ] {
             let args = ["ghidra-cli", "function", "list", "--format", switch]
                 .map(std::ffi::OsString::from);
-            let output = parser_diagnostic_output(&args, true);
-            assert!(output.json, "{switch}");
-            assert_eq!(output.pretty, pretty, "{switch}");
+            assert_eq!(parser_diagnostic_format(&args, true), format, "{switch}");
         }
     }
 
     #[test]
     fn human_errors_explain_edit_outcomes_without_verbose_details() {
-        let output = app::Output::diagnostic(false, false, false);
         for (detail, expected) in [
             // Selecting another program saved earlier edits before this request rolled back.
             (
@@ -275,11 +265,10 @@ mod tests {
                 message: "edit failed".into(),
                 detail: detail.clone(),
             });
-            let (code, text) = format_error(&error, output, 0);
+            let (code, text) = format_error(&error, OutputFormat::Compact, 0);
             assert_eq!(code, 1);
             assert_eq!(text, format!("Error: edit failed\n{expected}"));
-            let (_, json_text) =
-                format_error(&error, app::Output::diagnostic(true, false, false), 0);
+            let (_, json_text) = format_error(&error, OutputFormat::JsonCompact, 0);
             let value: Value = serde_json::from_str(&json_text).unwrap();
             assert_eq!(value["detail"], detail);
             assert_eq!(value["message"], "edit failed");

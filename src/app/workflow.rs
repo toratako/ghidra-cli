@@ -24,10 +24,10 @@ impl BridgeExecution {
     pub(super) fn execute(
         &mut self,
         cli: &Cli,
+        output: Output,
         prepared_batch: Option<&batch::PreparedBatch>,
         batch_line: bool,
     ) -> anyhow::Result<CommandResult> {
-        let output = Output::new(cli);
         super::validate_target_scope(cli)?;
         let query = super::parse_command_query(&cli.command)?;
         let shape = ResultShape::for_command(&cli.command);
@@ -42,9 +42,14 @@ impl BridgeExecution {
 
         let selection = ProgramSelection::default();
         let result = match prepared_batch {
-            Some(prepared) => {
-                self.execute_batch(cli, prepared, &project_path, &project_key, batch_line)
-            }
+            Some(prepared) => self.execute_batch(
+                cli,
+                output,
+                prepared,
+                &project_path,
+                &project_key,
+                batch_line,
+            ),
             None => execute_single(
                 cli,
                 output,
@@ -92,6 +97,7 @@ impl BridgeExecution {
     fn execute_batch(
         &mut self,
         cli: &Cli,
+        output: Output,
         prepared: &batch::PreparedBatch,
         project_path: &Path,
         project_key: &str,
@@ -114,8 +120,7 @@ impl BridgeExecution {
             if sub_cli.java_home.is_none() {
                 sub_cli.java_home = cli.java_home.clone();
             }
-            sub_cli.quiet = true;
-            let result = self.execute(&sub_cli, line.command.body(), true)?;
+            let result = self.execute(&sub_cli, output.silenced(), line.command.body(), true)?;
             output::process_batch_result(result)
         })
         .map_err(|error| {
@@ -172,7 +177,7 @@ fn execute_single(
     // Import owns its workflow and selects only the actual imported program.
     if let Commands::Program(cli::ProgramCommands::Import(args)) = &cli.command {
         let installation = config.get_ghidra_installation()?;
-        return import::run_import(cli, args, project_path, &installation, selection);
+        return import::run_import(cli, output, args, project_path, &installation, selection);
     }
 
     let startup_program = if project_operation || archive_inspection {

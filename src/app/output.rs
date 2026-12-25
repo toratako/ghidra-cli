@@ -10,69 +10,67 @@ use crate::terminal::write_stdout;
 use serde::Serialize;
 use std::io::{IsTerminal, Write};
 
+/// How this invocation reports, decided once before the command runs.
 #[derive(Clone, Copy)]
 pub(crate) struct Output {
-    pub json: bool,
-    pub pretty: bool,
-    pub quiet: bool,
-    format: OutputFormat,
+    pub format: OutputFormat,
+    quiet: bool,
     shape: ResultShape,
 }
 
 impl Output {
-    pub fn diagnostic(json: bool, pretty: bool, quiet: bool) -> Self {
-        Self {
-            json,
-            pretty,
-            quiet,
-            format: OutputFormat::JsonCompact,
-            shape: ResultShape::Value,
-        }
-    }
-
     pub fn new(cli: &Cli) -> Self {
-        let format = output_format(cli);
         Self {
-            json: matches!(
-                format,
-                OutputFormat::Json | OutputFormat::JsonCompact | OutputFormat::JsonStream
-            ),
-            pretty: matches!(format, OutputFormat::Json),
+            format: output_format(cli),
             quiet: cli.quiet,
-            format,
             shape: ResultShape::for_command(&cli.command),
         }
     }
 
-    pub fn result(&self, value: &impl Serialize, human: &str) -> anyhow::Result<()> {
-        if self.json {
-            let result = CommandOutput::prepare(
-                serde_json::to_value(value)?,
-                self.shape,
-                &Query::default(),
-                None,
-            )?;
-            let text = render(&result, self.format)?;
-            if text.is_empty() {
-                Ok(())
-            } else {
-                write_stdout(&text)
-            }
-        } else {
-            write_stdout(human)
+    /// Batch lines report through the batch, so they show no progress of their own.
+    pub fn silenced(self) -> Self {
+        Self {
+            quiet: true,
+            ..self
         }
     }
 
-    pub fn json_string(&self, value: &impl Serialize) -> serde_json::Result<String> {
-        if self.pretty {
-            serde_json::to_string_pretty(value)
-        } else {
-            serde_json::to_string(value)
+    /// Print the result of a command that ran outside a program request.
+    pub fn result(&self, value: &impl Serialize, human: &str) -> anyhow::Result<()> {
+        if !self.format.is_json() {
+            return write_stdout(human);
         }
+        let result = CommandOutput::prepare(
+            serde_json::to_value(value)?,
+            self.shape,
+            &Query::default(),
+            None,
+        )?;
+        self.write(&result)
+    }
+
+    /// Print the result of a program request or a batch report.
+    pub(super) fn print(&self, command: &Commands, result: CommandResult) -> anyhow::Result<()> {
+        if !self.quiet
+            && self.format == OutputFormat::C
+            && matches!(command, Commands::Decompile(_))
+        {
+            let diagnostics = c_decompile_diagnostics(&result.value, &result.query);
+            let _ = std::io::stderr().lock().write_all(diagnostics.as_bytes());
+        }
+        self.write(&prepare(result)?)
+    }
+
+    fn write(&self, result: &CommandOutput) -> anyhow::Result<()> {
+        let text = render(result, self.format)?;
+        if text.is_empty() {
+            return Ok(());
+        }
+        write_stdout(&text)
     }
 
     pub fn progress(&self, message: &str) {
-        if !self.quiet && !self.json {
+        if !self.quiet && !self.format.is_json() {
             let _ = writeln!(std::io::stderr().lock(), "{message}");
         }
     }
@@ -142,19 +140,12 @@ fn output_format(cli: &Cli) -> OutputFormat {
 }
 
 fn output_format_with_default(cli: &Cli, configured: Option<OutputFormat>) -> OutputFormat {
-    // Explicit --format > --json/--pretty > configured format > TTY detection.
     let opts = extract_query_options(&cli.command);
-    let explicit_format = opts.as_ref().and_then(|o| o.format);
-
-    if let Some(fmt) = explicit_format {
-        fmt
-    } else if cli.pretty {
-        OutputFormat::Json
-    } else if cli.json || opts.as_ref().is_some_and(|o| o.json) {
-        OutputFormat::JsonCompact
-    } else {
-        configured.unwrap_or_else(|| auto_detect_format(std::io::stdout().is_terminal()))
-    }
+    let format = opts.as_ref().and_then(|opts| opts.format);
+    let json = cli.json || opts.as_ref().is_some_and(|opts| opts.json);
+    OutputFormat::requested(format, json, cli.pretty)
+        .or(configured)
+        .unwrap_or_else(|| auto_detect_format(std::io::stdout().is_terminal()))
 }
 
 /// Standalone and batch serialize exactly the same prepared value.
@@ -174,19 +165,6 @@ fn render(result: &CommandOutput, format: OutputFormat) -> anyhow::Result<String
         (OutputFormat::Compact | OutputFormat::Full, _) => human::render(result, format),
         _ => Ok(format_rows(result.rows(), format)?),
     }
-}
-
-pub(super) fn print_result(cli: &Cli, result: CommandResult) -> anyhow::Result<()> {
-    let format = output_format(cli);
-    if !cli.quiet && format == OutputFormat::C && matches!(cli.command, Commands::Decompile(_)) {
-        let diagnostics = c_decompile_diagnostics(&result.value, &result.query);
-        let _ = std::io::stderr().lock().write_all(diagnostics.as_bytes());
-    }
-    let output = render(&prepare(result)?, format)?;
-    if !output.is_empty() {
-        write_stdout(&output)?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]
