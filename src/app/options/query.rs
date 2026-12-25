@@ -240,11 +240,7 @@ pub(in crate::app) fn validate_query_bounds(
             | Commands::Find(cli::FindCommands::Instruction(_) | cli::FindCommands::Constant(_))
     );
     if int_limit {
-        let limit = plan
-            .post
-            .as_ref()
-            .and_then(|query| query.limit)
-            .or(plan.fetch.limit);
+        let limit = plan.post.limit.or(plan.fetch.limit);
         anyhow::ensure!(
             limit.is_none_or(|limit| limit <= i32::MAX as usize),
             "--limit must be between 0 and {} for this command (0 means unlimited)",

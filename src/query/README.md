@@ -1,6 +1,7 @@
 # Query execution
 
-`Query::from_options` parses the query before connecting to Ghidra.
+`Query::from_options` parses the query before connecting to Ghidra. A default
+`Query` returns its input unchanged, so results always carry one.
 `QueryPlan` then resolves the configured limit and splits the work into bridge
 fetch arguments and a residual Rust query. `app::result::CommandResult` carries that
 same residual query and effective page to standalone or batch output; output

@@ -8,7 +8,7 @@ use std::collections::HashSet;
 /// Raw execution result and the query work still required before presentation.
 pub(super) struct CommandResult {
     pub(super) value: Value,
-    pub(super) query: Option<Query>,
+    pub(super) query: Query,
     pub(super) shape: ResultShape,
     pub(super) page: Option<Page>,
 }
@@ -184,7 +184,7 @@ impl CommandOutput {
     pub fn prepare(
         mut value: Value,
         shape: ResultShape,
-        query: Option<&Query>,
+        query: &Query,
         page: Option<Page>,
     ) -> anyhow::Result<Self> {
         let mut meta = Map::new();
@@ -192,7 +192,7 @@ impl CommandOutput {
             meta.insert("offset".into(), json!(page.offset));
             meta.insert("limit".into(), json!(page.limit));
         }
-        let is_count = query.is_some_and(|query| query.count_only);
+        let is_count = query.count_only;
         let data = match shape {
             ResultShape::Value => project(value, query)?,
             ResultShape::Rows { key, context } => {
@@ -211,10 +211,7 @@ impl CommandOutput {
                 let Value::Array(rows) = rows else {
                     anyhow::bail!("Expected an array of result rows");
                 };
-                let data = match query {
-                    Some(query) => query.apply(rows)?,
-                    None => Value::Array(rows),
-                };
+                let data = query.apply(rows)?;
                 if !is_count {
                     meta.insert(
                         "returned".into(),
@@ -265,26 +262,21 @@ impl CommandOutput {
     }
 }
 
-fn select(value: Value, query: Option<&Query>) -> anyhow::Result<Vec<Value>> {
+fn select(value: Value, query: &Query) -> anyhow::Result<Vec<Value>> {
     let Value::Array(rows) = value else {
         anyhow::bail!("Expected an array of result rows");
     };
-    Ok(match query {
-        Some(query) => query.select_rows(rows)?,
+    Ok(query.select_rows(rows)?)
+}
+
+fn project_rows(rows: Vec<Value>, query: &Query) -> anyhow::Result<Vec<Value>> {
+    Ok(match &query.fields {
+        Some(fields) => query.select_fields(rows, fields)?,
         None => rows,
     })
 }
 
-fn project_rows(rows: Vec<Value>, query: Option<&Query>) -> anyhow::Result<Vec<Value>> {
-    Ok(
-        match query.and_then(|query| query.fields.as_ref().map(|fields| (query, fields))) {
-            Some((query, fields)) => query.select_fields(rows, fields)?,
-            None => rows,
-        },
-    )
-}
-
-fn project(value: Value, query: Option<&Query>) -> anyhow::Result<Value> {
+fn project(value: Value, query: &Query) -> anyhow::Result<Value> {
     Ok(project_rows(vec![value], query)?
         .pop()
         .expect("one result value"))
@@ -298,12 +290,12 @@ mod tests {
     #[test]
     fn lists_preserve_context_and_page_after_projection_and_pushed_offset() {
         let plan = QueryPlan::new(
-            Some(Query {
+            Query {
                 fields: Some(FieldSelector::Include(vec!["name".into()])),
                 offset: Some(4),
                 limit: Some(1),
                 ..Query::default()
-            }),
+            },
             Some(1000),
             FetchSupport::Paged("name"),
         );
@@ -316,7 +308,7 @@ mod tests {
             let result = CommandOutput::prepare(
                 value,
                 ResultShape::context("items", &["target"]),
-                plan.post.as_ref(),
+                &plan.post,
                 Some(plan.page),
             )
             .unwrap();
@@ -334,8 +326,13 @@ mod tests {
     fn empty_lists_and_counts_keep_context_without_inventing_totals() {
         let shape = ResultShape::context("comments", &["address"]);
         let value = json!({"comments": [], "address": "ram:0x1000"});
-        let result =
-            CommandOutput::prepare(value.clone(), shape, None, Some(Page::default())).unwrap();
+        let result = CommandOutput::prepare(
+            value.clone(),
+            shape,
+            &Query::default(),
+            Some(Page::default()),
+        )
+        .unwrap();
         assert_eq!(
             serde_json::to_value(result).unwrap(),
             json!({
@@ -346,8 +343,7 @@ mod tests {
             count_only: true,
             ..Query::default()
         };
-        let result =
-            CommandOutput::prepare(value, shape, Some(&query), Some(Page::default())).unwrap();
+        let result = CommandOutput::prepare(value, shape, &query, Some(Page::default())).unwrap();
         assert_eq!(
             serde_json::to_value(result).unwrap(),
             json!({
@@ -378,7 +374,7 @@ mod tests {
             limit: Some(1),
             ..Query::default()
         };
-        let result = CommandOutput::prepare(value, ResultShape::Graph, Some(&query), None).unwrap();
+        let result = CommandOutput::prepare(value, ResultShape::Graph, &query, None).unwrap();
         assert_eq!(
             result.data,
             json!({
@@ -404,7 +400,8 @@ mod tests {
             Value::Null,
         ] {
             let result =
-                CommandOutput::prepare(value.clone(), ResultShape::Value, None, None).unwrap();
+                CommandOutput::prepare(value.clone(), ResultShape::Value, &Query::default(), None)
+                    .unwrap();
             assert!(!result.is_list);
             assert_eq!(result.rows(), std::slice::from_ref(&value));
             assert_eq!(

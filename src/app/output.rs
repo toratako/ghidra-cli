@@ -46,8 +46,12 @@ impl Output {
 
     pub fn result(&self, value: &impl Serialize, human: &str) -> anyhow::Result<()> {
         if self.json {
-            let result =
-                CommandOutput::prepare(serde_json::to_value(value)?, self.shape, None, None)?;
+            let result = CommandOutput::prepare(
+                serde_json::to_value(value)?,
+                self.shape,
+                &Query::default(),
+                None,
+            )?;
             let text = render(&result, self.format)?;
             if text.is_empty() {
                 Ok(())
@@ -97,16 +101,11 @@ fn describe_expression_error(err: GhidraError, option: &str) -> anyhow::Error {
 }
 
 /// C-only output retains comments, but API diagnostics need a separate stream.
-fn c_decompile_diagnostics(
-    value: &serde_json::Value,
-    query: Option<&Query>,
-) -> crate::error::Result<String> {
-    if let Some(query) = query {
-        if let Some(fields) = &query.fields {
-            // A projection without code produces JSON even with --format c.
-            if value.get("code").is_none() || !fields.keeps("code") {
-                return Ok(String::new());
-            }
+fn c_decompile_diagnostics(value: &serde_json::Value, query: &Query) -> String {
+    if let Some(fields) = &query.fields {
+        // A projection without code produces JSON even with --format c.
+        if value.get("code").is_none() || !fields.keeps("code") {
+            return String::new();
         }
     }
     let mut diagnostics = String::new();
@@ -129,7 +128,7 @@ fn c_decompile_diagnostics(
             }
         }
     }
-    Ok(diagnostics)
+    diagnostics
 }
 
 fn output_format(cli: &Cli) -> OutputFormat {
@@ -164,12 +163,7 @@ pub(super) fn process_batch_result(result: CommandResult) -> anyhow::Result<serd
 }
 
 fn prepare(result: CommandResult) -> anyhow::Result<CommandOutput> {
-    CommandOutput::prepare(
-        result.value,
-        result.shape,
-        result.query.as_ref(),
-        result.page,
-    )
+    CommandOutput::prepare(result.value, result.shape, &result.query, result.page)
 }
 
 fn render(result: &CommandOutput, format: OutputFormat) -> anyhow::Result<String> {
@@ -185,7 +179,7 @@ fn render(result: &CommandOutput, format: OutputFormat) -> anyhow::Result<String
 pub(super) fn print_result(cli: &Cli, result: CommandResult) -> anyhow::Result<()> {
     let format = output_format(cli);
     if !cli.quiet && format == OutputFormat::C && matches!(cli.command, Commands::Decompile(_)) {
-        let diagnostics = c_decompile_diagnostics(&result.value, result.query.as_ref())?;
+        let diagnostics = c_decompile_diagnostics(&result.value, &result.query);
         let _ = std::io::stderr().lock().write_all(diagnostics.as_bytes());
     }
     let output = render(&prepare(result)?, format)?;

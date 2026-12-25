@@ -31,11 +31,11 @@ impl BridgeExecution {
         super::validate_target_scope(cli)?;
         let query = super::parse_command_query(&cli.command)?;
         let shape = ResultShape::for_command(&cli.command);
-        let paged = shape.supports_paging() && query.has_options;
+        let paged = shape.supports_paging() && query.is_some();
         let config = load_config(&cli.projects_dir)?;
         // The same plan travels with the result through standalone and batch output,
         // so paging is never applied twice. Preflight has already checked batch input.
-        let plan = query.plan(&cli.command, config.default_limit)?;
+        let plan = super::plan_query(query, &cli.command, config.default_limit)?;
 
         // Command-level project, global --project, then the configured default.
         let project_from_cmd = command_target(&cli.command)

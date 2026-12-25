@@ -64,16 +64,14 @@ fn run_with_bridge(cli: Cli) -> anyhow::Result<()> {
                     {
                         import::validate_options(args)?;
                     }
-                    parse_command_query(&sub_cli.command)?
-                        .plan(&sub_cli.command, None)
-                        .map(|_| ())
+                    let query = parse_command_query(&sub_cli.command)?;
+                    plan_query(query, &sub_cli.command, None).map(drop)
                 },
             )?;
             let config = load_config(&cli.projects_dir)?;
             batch::validate_prepared(&prepared, |sub_cli| {
-                parse_command_query(&sub_cli.command)?
-                    .plan(&sub_cli.command, config.default_limit)
-                    .map(|_| ())
+                let query = parse_command_query(&sub_cli.command)?;
+                plan_query(query, &sub_cli.command, config.default_limit).map(drop)
             })?;
             Some(prepared)
         } else {
@@ -95,7 +93,7 @@ fn run_with_bridge(cli: Cli) -> anyhow::Result<()> {
                             &cli,
                             CommandResult {
                                 value: batch.detail.clone(),
-                                query: None,
+                                query: Query::default(),
                                 shape: ResultShape::Value,
                                 page: None,
                             },
@@ -115,38 +113,29 @@ fn run_with_bridge(cli: Cli) -> anyhow::Result<()> {
     }
 }
 
-struct CommandQuery {
-    query: Option<Query>,
-    has_options: bool,
-}
-
-impl CommandQuery {
-    fn plan(self, command: &Commands, default_limit: Option<usize>) -> anyhow::Result<QueryPlan> {
-        let plan = QueryPlan::new(
-            self.query,
-            default_limit.filter(|_| {
-                self.has_options && ResultShape::for_command(command).supports_paging()
-            }),
-            options::query_fetch_support(command),
-        );
-        options::validate_query_bounds(command, &plan)?;
-        Ok(plan)
-    }
-}
-
-fn parse_command_query(command: &Commands) -> anyhow::Result<CommandQuery> {
+/// The query of a command that accepts query options, or None for one that does not.
+fn parse_command_query(command: &Commands) -> anyhow::Result<Option<Query>> {
     execute::validate_command_syntax(command)?;
-    let query_options = extract_query_options(command);
-    let query = query_options
+    extract_query_options(command)
         .as_ref()
         .map(Query::from_options)
         .transpose()
-        .map_err(describe_query_error)?
-        .flatten();
-    Ok(CommandQuery {
-        query,
-        has_options: query_options.is_some(),
-    })
+        .map_err(describe_query_error)
+}
+
+fn plan_query(
+    query: Option<Query>,
+    command: &Commands,
+    default_limit: Option<usize>,
+) -> anyhow::Result<QueryPlan> {
+    let paged = query.is_some() && ResultShape::for_command(command).supports_paging();
+    let plan = QueryPlan::new(
+        query.unwrap_or_default(),
+        default_limit.filter(|_| paged),
+        options::query_fetch_support(command),
+    );
+    options::validate_query_bounds(command, &plan)?;
+    Ok(plan)
 }
 
 fn validate_target_scope(cli: &Cli) -> anyhow::Result<()> {

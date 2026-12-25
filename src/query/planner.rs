@@ -20,7 +20,7 @@ pub(crate) struct FetchParams {
 
 pub(crate) struct QueryPlan {
     pub fetch: FetchParams,
-    pub post: Option<Query>,
+    pub post: Query,
     /// Effective page before a pushed offset is consumed by the bridge.
     pub page: Page,
 }
@@ -33,67 +33,51 @@ pub(crate) struct Page {
 
 impl QueryPlan {
     /// Resolve the limit once and retain anything the bridge cannot apply.
-    pub fn new(
-        mut query: Option<Query>,
-        default_limit: Option<usize>,
-        support: FetchSupport,
-    ) -> Self {
+    pub fn new(mut post: Query, default_limit: Option<usize>, support: FetchSupport) -> Self {
+        let selects_rows = post.filter.is_some() || post.sort.is_some() || post.offset.is_some();
+        // Preserve the output default, including after filtering/sorting.
+        // --count ignores the default; an explicit --limit still applies.
+        if post.limit.is_none() && !post.count_only {
+            post.limit = default_limit;
+        }
+        let page = Page {
+            offset: post.offset.unwrap_or(0),
+            limit: post.limit.filter(|&n| n != 0),
+        };
         let list_field = match support {
             FetchSupport::Paged(field) => Some(field),
             _ => None,
         };
-        let mut fetch = FetchParams::default();
-        let mut page = Page::default();
-        if query.is_none() && default_limit.is_some() {
-            query = Some(Query::default());
-        }
-        if let Some(post) = &mut query {
-            let selects_rows =
-                post.filter.is_some() || post.sort.is_some() || post.offset.is_some();
-            // Preserve the output default, including after filtering/sorting.
-            // --count ignores the default; an explicit --limit still applies.
-            if post.limit.is_none() && !post.count_only {
-                post.limit = default_limit;
-            }
-            page = Page {
-                offset: post.offset.unwrap_or(0),
-                limit: post.limit.filter(|&n| n != 0),
-            };
-            // Non-ASCII casing can differ between the JDK and Rust,
-            // including contextual final sigma. Keep those filters and
-            // their page selection together in Rust.
-            fetch.filter = match (list_field, post.filter.as_ref().map(|f| &f.expr)) {
-                (
-                    Some(list_field),
-                    Some(FilterExpr::StringOp {
-                        field,
-                        op: StringOp::Contains,
-                        value,
-                    }),
-                ) if field == list_field && value.is_ascii() => Some(value.clone()),
-                _ => None,
-            };
-            let can_page = list_field.is_some()
-                && post.sort.is_none()
-                && !post.count_only
-                && (post.filter.is_none() || fetch.filter.is_some());
-            fetch.limit = if support == FetchSupport::Client
-                || ((selects_rows || post.count_only) && !can_page)
-            {
-                None
-            } else {
-                post.limit.filter(|&n| n != 0)
-            };
-            if can_page {
-                // Offset is not idempotent: never apply it a second time.
-                fetch.offset = post.offset.take().filter(|&n| n != 0);
-            }
-        }
-        Self {
-            fetch,
-            post: query,
-            page,
-        }
+        // Non-ASCII casing can differ between the JDK and Rust,
+        // including contextual final sigma. Keep those filters and
+        // their page selection together in Rust.
+        let filter = match (list_field, post.filter.as_ref().map(|f| &f.expr)) {
+            (
+                Some(list_field),
+                Some(FilterExpr::StringOp {
+                    field,
+                    op: StringOp::Contains,
+                    value,
+                }),
+            ) if field == list_field && value.is_ascii() => Some(value.clone()),
+            _ => None,
+        };
+        let can_page = list_field.is_some()
+            && post.sort.is_none()
+            && !post.count_only
+            && (post.filter.is_none() || filter.is_some());
+        let needs_all_rows =
+            support == FetchSupport::Client || ((selects_rows || post.count_only) && !can_page);
+        let fetch = FetchParams {
+            limit: page.limit.filter(|_| !needs_all_rows),
+            filter,
+            // Offset is not idempotent: never apply it a second time.
+            offset: can_page
+                .then(|| post.offset.take())
+                .flatten()
+                .filter(|&n| n != 0),
+        };
+        Self { fetch, post, page }
     }
 }
 
@@ -137,7 +121,7 @@ mod tests {
                 offset: Some(3),
             }
         );
-        let post = plan.post.unwrap();
+        let post = plan.post;
         assert!(post.filter.is_some());
         assert_eq!(post.offset, None);
         assert_eq!(post.limit, Some(2));
@@ -165,7 +149,7 @@ mod tests {
                 let plan = plan(&opts, support);
                 if filter.is_some() || support != FetchSupport::Paged("name") {
                     assert_eq!(plan.fetch, FetchParams::default());
-                    assert_eq!(plan.post.unwrap().offset, Some(2));
+                    assert_eq!(plan.post.offset, Some(2));
                 }
             }
         }
@@ -183,8 +167,8 @@ mod tests {
             assert_eq!(plan.fetch.filter.as_deref(), Some("item"));
             assert_eq!(plan.fetch.limit, None);
             assert_eq!(plan.fetch.offset, None);
-            assert_eq!(plan.post.as_ref().unwrap().offset, Some(1));
-            assert_eq!(plan.post.unwrap().limit, if count { None } else { Some(2) });
+            assert_eq!(plan.post.offset, Some(1));
+            assert_eq!(plan.post.limit, if count { None } else { Some(2) });
         }
     }
 
@@ -238,13 +222,13 @@ mod tests {
                                     .take(plan.fetch.limit.unwrap_or(usize::MAX))
                                     .cloned()
                                     .collect();
-                                let actual = plan.post.unwrap().apply(fetched).unwrap();
+                                let actual = plan.post.apply(fetched).unwrap();
                                 // Reference: full-data client query with the output's
                                 // default cap (count and explicit zero exempt).
                                 if opts.limit.is_none() && !count {
                                     opts.limit = Some(2);
                                 }
-                                let reference = Query::from_options(&opts).unwrap().unwrap();
+                                let reference = Query::from_options(&opts).unwrap();
                                 let expected = reference.apply(rows.clone()).unwrap();
                                 assert_eq!(actual, expected, "{opts:?}, support={support:?}");
                             }
@@ -289,9 +273,8 @@ mod tests {
                             .take(plan.fetch.limit.unwrap_or(usize::MAX))
                             .map(|(row, _)| row.clone())
                             .collect();
-                        let actual = plan.post.unwrap().apply(fetched).unwrap();
+                        let actual = plan.post.apply(fetched).unwrap();
                         let expected = Query::from_options(&opts)
-                            .unwrap()
                             .unwrap()
                             .apply(rows.iter().map(|(row, _)| row.clone()).collect())
                             .unwrap();
@@ -305,22 +288,19 @@ mod tests {
     #[test]
     fn default_limits_share_the_residual_query_path() {
         for default in [None, Some(0), Some(2)] {
-            let plan = QueryPlan::new(None, default, FetchSupport::Paged("name"));
-            assert_eq!(plan.post.as_ref().and_then(|q| q.limit), default);
+            let plan = QueryPlan::new(Query::default(), default, FetchSupport::Paged("name"));
+            assert_eq!(plan.post.limit, default);
             assert_eq!(plan.fetch.limit, default.filter(|&n| n != 0));
             assert_eq!(plan.page.limit, default.filter(|&n| n != 0));
-            let client = QueryPlan::new(None, default, FetchSupport::Client);
-            assert_eq!(client.post.as_ref().and_then(|q| q.limit), default);
+            let client = QueryPlan::new(Query::default(), default, FetchSupport::Client);
+            assert_eq!(client.post.limit, default);
             assert_eq!(client.fetch, FetchParams::default());
         }
         let mut opts = options();
         opts.limit = Some(0);
         let plan = plan(&opts, FetchSupport::Paged("name"));
         assert_eq!(plan.fetch.limit, None);
-        assert_eq!(
-            plan.post.unwrap().apply(vec![]).unwrap(),
-            serde_json::json!([])
-        );
+        assert_eq!(plan.post.apply(vec![]).unwrap(), serde_json::json!([]));
     }
 
     #[test]
@@ -329,6 +309,6 @@ mod tests {
         opts.fields = Some("name".into());
         let plan = plan(&opts, FetchSupport::Client);
         assert_eq!(plan.fetch, FetchParams::default());
-        assert_eq!(plan.post.unwrap().limit, Some(2));
+        assert_eq!(plan.post.limit, Some(2));
     }
 }

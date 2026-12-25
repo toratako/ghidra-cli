@@ -250,7 +250,7 @@ mod tests {
                     "scan": scan
                 }),
                 ResultShape::for_command(&cli.command),
-                query.as_ref(),
+                &query,
                 None,
             )
             .unwrap();
@@ -296,7 +296,7 @@ mod tests {
                 key: Some("calls"),
                 context: &["target", "vtable", "slots", "scope", "scan"],
             },
-            None,
+            &Query::default(),
             None,
         )
         .unwrap();
@@ -340,7 +340,7 @@ mod tests {
                 key: Some("uses"),
                 context: &["target_type_path", "target_field", "scope", "scan"],
             },
-            None,
+            &Query::default(),
             None,
         )
         .unwrap();

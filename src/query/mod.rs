@@ -9,6 +9,7 @@ use crate::filter::evaluator::{integer_text, is_address_field};
 use crate::filter::{Filter, Number};
 use serde_json::Value as JsonValue;
 
+/// Row selection, projection, and paging. The default selects everything unchanged.
 #[derive(Default)]
 pub struct Query {
     pub filter: Option<Filter>,
@@ -20,35 +21,18 @@ pub struct Query {
 }
 
 impl Query {
-    /// Build a Query from CLI QueryOptions. Returns None if no query processing is needed.
-    pub fn from_options(opts: &QueryOptions) -> Result<Option<Self>> {
-        let has_filter = opts.filter.is_some();
-        let has_fields = opts.fields.is_some() || opts.exclude_fields.is_some();
-        let has_sort = opts.sort.is_some();
-        let has_count = opts.count;
-        let has_offset = opts.skip.is_some();
-        let has_limit = opts.limit.is_some();
-
-        // Pagination also needs client-side processing when the caller fetches
-        // all rows. Reapplying a limit to already capped data is idempotent.
-        if !has_filter && !has_fields && !has_sort && !has_count && !has_offset && !has_limit {
-            return Ok(None);
-        }
-
-        let filter = opts.filter.as_ref().map(|f| Filter::parse(f)).transpose()?;
-        let fields =
-            FieldSelector::from_options(opts.fields.as_deref(), opts.exclude_fields.as_deref())?;
-        let sort = opts.sort.as_ref().map(|s| SortKey::parse(s));
-
-        Ok(Some(Self {
-            filter,
-            fields,
-            // QueryPlan removes any offset already applied by the bridge.
+    pub fn from_options(opts: &QueryOptions) -> Result<Self> {
+        Ok(Self {
+            filter: opts.filter.as_deref().map(Filter::parse).transpose()?,
+            fields: FieldSelector::from_options(
+                opts.fields.as_deref(),
+                opts.exclude_fields.as_deref(),
+            )?,
             limit: opts.limit,
             offset: opts.skip,
-            sort,
-            count_only: has_count,
-        }))
+            sort: opts.sort.as_deref().map(SortKey::parse),
+            count_only: opts.count,
+        })
     }
 
     /// Process query results from pre-fetched data.
@@ -533,7 +517,7 @@ mod tests {
                 limit: Some(1),
                 count: false,
             };
-            let mut query = Query::from_options(&opts).unwrap().unwrap();
+            let mut query = Query::from_options(&opts).unwrap();
             let result: JsonValue = query.apply(data.clone()).unwrap();
             assert_eq!(result, serde_json::json!([{"name": "z"}]));
             query.count_only = true;
