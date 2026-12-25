@@ -265,11 +265,29 @@ struct StartupLockGuard {
     _file: std::fs::File,
 }
 
+/// How long an operation waits for another holder of the lifecycle lock.
+const LIFECYCLE_LOCK_WAIT: Duration = Duration::from_secs(60);
+
 fn acquire_startup_lock(project_path: &Path) -> Result<StartupLockGuard> {
     acquire_lifecycle_lock(
         project_path,
-        Some(std::time::Instant::now() + Duration::from_secs(60)),
+        Some(std::time::Instant::now() + LIFECYCLE_LOCK_WAIT),
     )
+}
+
+/// The holder may be another start that is still launching, so wait for its
+/// whole launch budget on top of the ordinary wait. A budget too large to
+/// represent leaves the wait unbounded.
+fn acquire_start_lock(
+    project_path: &Path,
+    launch_timeout: Duration,
+    mut now: impl FnMut() -> std::time::Instant,
+    sleep: impl FnMut(Duration),
+) -> Result<StartupLockGuard> {
+    let deadline = launch_timeout
+        .checked_add(LIFECYCLE_LOCK_WAIT)
+        .and_then(|wait| now().checked_add(wait));
+    acquire_lifecycle_lock_with_clock(project_path, deadline, now, sleep)
 }
 
 fn acquire_lifecycle_lock(
@@ -405,7 +423,13 @@ pub fn start_bridge(
     mode: BridgeStartMode,
     java_home_override: Option<&Path>,
 ) -> Result<u16> {
-    let _lock = acquire_startup_lock(project_path)?;
+    let launch_timeout = crate::config::Config::load()?.get_launch_timeout()?;
+    let _lock = acquire_start_lock(
+        project_path,
+        launch_timeout,
+        std::time::Instant::now,
+        std::thread::sleep,
+    )?;
 
     // Re-check under the lock: another process may have started the bridge
     // while we were waiting.
@@ -419,7 +443,13 @@ pub fn start_bridge(
 
     // Clean up stale discovery files before starting fresh.
     cleanup_stale_files_locked(project_path)?;
-    startup::start_bridge(project_path, installation, mode, java_home_override)
+    startup::start_bridge(
+        project_path,
+        installation,
+        mode,
+        java_home_override,
+        launch_timeout,
+    )
 }
 
 /// Stop the bridge for a project.

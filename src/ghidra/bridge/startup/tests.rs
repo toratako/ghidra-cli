@@ -119,8 +119,14 @@ fn startup_rejects_non_utf8_name_before_selecting_a_lossy_collision() {
     .unwrap();
     std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-    let error =
-        start_bridge(&requested, &installation, BridgeStartMode::Project, None).unwrap_err();
+    let error = start_bridge(
+        &requested,
+        &installation,
+        BridgeStartMode::Project,
+        None,
+        Duration::from_secs(30),
+    )
+    .unwrap_err();
 
     assert!(error.to_string().contains("UTF-8"), "{error:#}");
     assert!(!launcher.with_added_extension("launched").exists());
@@ -401,7 +407,14 @@ fn failed_launch(script: &str) -> (tempfile::TempDir, crate::ipc::protocol::Brid
     std::fs::write(&launcher, format!("#!/bin/sh\n{script}\nexit 1\n")).unwrap();
     std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-    let error = start_bridge(&project, &installation, BridgeStartMode::Project, None).unwrap_err();
+    let error = start_bridge(
+        &project,
+        &installation,
+        BridgeStartMode::Project,
+        None,
+        Duration::from_secs(30),
+    )
+    .unwrap_err();
     assert!(!pid_file_path(&project).unwrap().exists());
     let error = error
         .downcast::<crate::ipc::protocol::BridgeCommandError>()

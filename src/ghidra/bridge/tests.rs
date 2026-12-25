@@ -524,3 +524,54 @@ fn partial_discovery_states_are_read_consistently_by_every_lifecycle_operation()
     stopped(&project);
     assert_eq!(discover_bridge_port(&project).unwrap(), None);
 }
+
+/// A concurrent start must still be waiting when a first launch that used its
+/// whole budget releases the lock, and must give up on one that never does.
+#[test]
+fn a_concurrent_start_outwaits_a_launch_using_its_whole_budget() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("concurrent-start");
+    for budget in [1, 180, 600].map(Duration::from_secs) {
+        for releases_after in [Some(budget), None] {
+            let started = std::time::Instant::now();
+            let elapsed = Cell::new(Duration::ZERO);
+            let mut holder = Some(acquire_startup_lock(&project).unwrap());
+            let waited = acquire_start_lock(
+                &project,
+                budget,
+                || started + elapsed.get(),
+                |_| {
+                    elapsed.set(elapsed.get() + Duration::from_secs(1));
+                    if releases_after.is_some_and(|after| elapsed.get() >= after) {
+                        holder = None;
+                    }
+                },
+            );
+            match releases_after {
+                Some(_) => assert!(waited.is_ok(), "gave up inside a {budget:?} launch"),
+                None => {
+                    assert_eq!(
+                        waited.err().unwrap().to_string(),
+                        "Timed out waiting for bridge lifecycle lock"
+                    );
+                    // Never shorter than the wait every other operation gets.
+                    assert!(elapsed.get() > budget && elapsed.get() >= Duration::from_secs(60));
+                    assert!(elapsed.get() <= budget + Duration::from_secs(60));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_unrepresentable_launch_budget_waits_without_a_deadline() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("unbounded-start");
+    assert!(acquire_start_lock(
+        &project,
+        Duration::MAX,
+        std::time::Instant::now,
+        |_| panic!("the lock is free"),
+    )
+    .is_ok());
+}

@@ -9,6 +9,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Report an invalid `GHIDRA_CLI_CONNECT_DEADLINE` from `bridge status` instead
   of describing a running bridge as stopped.
+- Let a concurrent start wait for the whole launch budget, so it reuses the
+  bridge instead of failing when the first launch takes more than a minute.
 
 ## [0.11.0] - 2026-12-24
 

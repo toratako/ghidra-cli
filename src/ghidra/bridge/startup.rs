@@ -22,6 +22,7 @@ pub fn start_bridge(
     installation: &Installation,
     mode: BridgeStartMode,
     java_home_override: Option<&Path>,
+    launch_timeout: Duration,
 ) -> Result<u16> {
     info!("Starting Ghidra bridge...");
 
@@ -34,7 +35,6 @@ pub fn start_bridge(
 
     // Resolve budgets and discovery paths before spawning the child. Readiness
     // pings treat every failure as "not ready", including a bad connect budget.
-    let launch_timeout = crate::config::Config::load()?.get_launch_timeout()?;
     crate::timeout::connect()?;
     let port_file = port_file_path(project_path)?;
     let pid_file = pid_file_path(project_path)?;

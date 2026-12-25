@@ -51,7 +51,9 @@ distribution, and exercises the same runtime through `GHIDRA_JAR`.
 ## Startup and import
 
 `start_bridge()` holds the startup lock across liveness recheck,
-stale-file cleanup, and `startup::start_bridge()`. Startup owns the child and
+stale-file cleanup, and `startup::start_bridge()`. A concurrent start waits for
+that lock for the launch budget plus the ordinary lock wait, so it can reuse a
+slow launch's bridge. Startup owns the child and
 output readers until readiness or completed failure cleanup. After readiness, a
 detached waiter reaps the child when it exits; stopping a running bridge waits for
 the discovery PID to exit without force-killing it. `BridgeStartMode::Process { program_name }` opens
