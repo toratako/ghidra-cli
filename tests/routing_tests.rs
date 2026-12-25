@@ -20,6 +20,8 @@ mod batch_execution;
 mod batch_syntax;
 #[path = "routing/commands.rs"]
 mod commands;
+#[path = "routing/failure_reports.rs"]
+mod failure_reports;
 #[path = "routing/function_candidates.rs"]
 mod function_candidates;
 #[path = "routing/functions.rs"]
