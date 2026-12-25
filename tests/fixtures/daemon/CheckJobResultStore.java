@@ -41,7 +41,8 @@ public class CheckJobResultStore extends GhidraScript {
     Method retain = method(type, "retain", byte[].class, long.class);
     Method expire = method(type, "expire", long.class);
     Method forget = method(type, "forget", entry);
-    Field body = field(entry, "body"), state = field(entry, "state");
+    Field body = field(entry, "body");
+    Method state = method(entry, "state");
     JsonObject response = new JsonObject();
     response.addProperty("value", "éééé");
     byte[] encoded = (byte[]) snapshot.invoke(store, response);
@@ -54,19 +55,19 @@ public class CheckJobResultStore extends GhidraScript {
     check(new String(held, StandardCharsets.UTF_8).contains("éééé"), "snapshot changed");
     Object second = retain.invoke(store, encoded, 101L);
     Object third = retain.invoke(store, encoded, 102L);
-    check("evicted".equals(state.get(first)) && body.get(first) == null, "byte eviction");
+    check("evicted".equals(state.invoke(first)) && body.get(first) == null, "byte eviction");
     check(Arrays.equals(held, encoded), "in-flight reader lost its snapshot");
     expire.invoke(store, 110L);
-    check("available".equals(state.get(second)), "expired early");
+    check("available".equals(state.invoke(second)), "expired early");
     expire.invoke(store, 111L);
-    check("expired".equals(state.get(second)) && body.get(second) == null, "expiry boundary");
+    check("expired".equals(state.invoke(second)) && body.get(second) == null, "expiry boundary");
     forget.invoke(store, third);
     check(field(type, "retainedBytes").getLong(store) == 0, "history eviction leaked bytes");
     response.addProperty("value", "é".repeat(40));
     byte[] oversized = (byte[]) snapshot.invoke(store, response);
     check(oversized == null, "per-result UTF-8 limit");
     Object missing = retain.invoke(store, oversized, 120L);
-    check("too_large".equals(state.get(missing)), "oversized reason");
+    check("too_large".equals(state.invoke(missing)), "oversized reason");
     check(field(type, "retainedBytes").getLong(store) == 0, "oversized result retained");
     // Split a surrogate pair at writer/encoder buffer boundaries and enforce
     // byte limits when the final buffered output is flushed.
@@ -89,22 +90,23 @@ public class CheckJobResultStore extends GhidraScript {
     Constructor<?> recordConstructor =
         recordType.getDeclaredConstructor(String.class, String.class);
     recordConstructor.setAccessible(true);
-    Method complete = method(schedulerType, "retainCompletedJob", recordType, byte[].class);
+    Method complete =
+        method(schedulerType, "retainCompletedJob", recordType, String.class, byte[].class);
     java.util.Map jobs = (java.util.Map) field(schedulerType, "jobs").get(scheduler);
     int maxJobs = field(type, "MAX_JOBS").getInt(null);
     Object oldest = null;
     for (int i = 0; i <= maxJobs; i++) {
       Object record = recordConstructor.newInstance(new java.util.UUID(0, i).toString(), "stats");
-      field(recordType, "finishedAt").setLong(record, System.currentTimeMillis());
       jobs.put(field(recordType, "id").get(record), record);
-      complete.invoke(scheduler, record, encoded);
+      complete.invoke(scheduler, record, null, encoded);
       if (i == 0) oldest = record;
     }
     check(jobs.size() == maxJobs, "history count limit");
     check(
         !jobs.containsKey(new java.util.UUID(0, 0).toString()), "old history remains addressable");
-    check(
-        body.get(field(recordType, "result").get(oldest)) == null, "history retains evicted bytes");
+    Object dropped = method(recordType, "result").invoke(oldest);
+    check(body.get(dropped) == null, "history retains evicted bytes");
+    check("evicted".equals(state.invoke(dropped)), "history eviction reason");
     println("job result limits checked");
   }
 }

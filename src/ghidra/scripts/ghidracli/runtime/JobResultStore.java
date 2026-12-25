@@ -24,20 +24,28 @@ final class JobResultStore {
   private final ArrayDeque<Entry> retained = new ArrayDeque<>();
   private long retainedBytes;
 
+  /** The body is present exactly while the result is available. */
   static final class Entry {
     final long expiresAt;
     byte[] body;
-    String state;
+    private String lostReason;
 
-    Entry(byte[] body, long expiresAt) {
-      this.body = body;
+    private Entry(long expiresAt) {
       this.expiresAt = expiresAt;
-      state = body == null ? "too_large" : "available";
+    }
+
+    String state() {
+      return body != null ? "available" : lostReason;
+    }
+
+    private void drop(String reason) {
+      body = null;
+      lostReason = reason;
     }
 
     JsonObject status() {
       JsonObject result = new JsonObject();
-      result.addProperty("state", state);
+      result.addProperty("state", state());
       result.addProperty("expires_at_ms", expiresAt);
       return result;
     }
@@ -85,18 +93,18 @@ final class JobResultStore {
 
   Entry retain(byte[] body, long now) {
     expire(now);
-    Entry entry = new Entry(body, now + retentionMs);
+    Entry entry = new Entry(now + retentionMs);
     if (body != null) {
       while (!retained.isEmpty() && retainedBytes + body.length > maxBytes) {
         removeFirst("evicted");
       }
-      if (body.length > maxBytes) {
-        entry.body = null;
-        entry.state = "too_large";
-      } else {
-        retained.addLast(entry);
-        retainedBytes += body.length;
-      }
+    }
+    if (body == null || body.length > maxBytes) {
+      entry.drop("too_large");
+    } else {
+      entry.body = body;
+      retained.addLast(entry);
+      retainedBytes += body.length;
     }
     return entry;
   }
@@ -108,17 +116,16 @@ final class JobResultStore {
   }
 
   void forget(Entry entry) {
-    if (entry != null && entry.body != null && retained.remove(entry)) {
+    if (entry.body != null && retained.remove(entry)) {
       retainedBytes -= entry.body.length;
-      entry.body = null;
+      entry.drop("evicted");
     }
   }
 
   private void removeFirst(String reason) {
     Entry entry = retained.removeFirst();
     retainedBytes -= entry.body.length;
-    entry.body = null;
-    entry.state = reason;
+    entry.drop(reason);
   }
 
   private static final class ResultTooLarge extends RuntimeException {}

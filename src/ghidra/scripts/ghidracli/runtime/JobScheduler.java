@@ -170,9 +170,11 @@ final class JobScheduler {
     result.addProperty("selected_program", session.programPath());
     byte[] snapshot = results.snapshot(result);
     synchronized (lifecycleLock) {
-      record.finish(response instanceof CommandResponse.Failure failure ? failure.message() : null);
       activeJob = null;
-      retainCompletedJob(record, snapshot);
+      retainCompletedJob(
+          record,
+          response instanceof CommandResponse.Failure failure ? failure.message() : null,
+          snapshot);
     }
     job.completion.complete(result);
   }
@@ -344,20 +346,21 @@ final class JobScheduler {
             detail);
       }
       result = record.toJson(queuePosition(id));
-      if (record.result == null || record.result.body == null) {
+      JobResultStore.Entry retained = record.result();
+      if (retained == null || retained.body == null) {
         JsonObject detail = new JsonObject();
         detail.addProperty("job_id", id);
-        detail.addProperty("result_state", record.result == null ? "pending" : record.result.state);
+        detail.addProperty("result_state", retained == null ? "pending" : retained.state());
         detail.add("job", result);
         return errorResponse(
-            record.result == null
+            retained == null
                 ? "Job has not finished; retrieve its result again later"
                 : "Job result is unavailable ("
-                    + record.result.state
+                    + retained.state()
                     + "); inspect the job and program state before repeating the operation",
             detail);
       }
-      body = record.result.body;
+      body = retained.body;
     }
     // The byte array is immutable; eviction may drop the cache reference while we read it.
     result.add("response", JsonParser.parseString(new String(body, StandardCharsets.UTF_8)));
@@ -443,7 +446,7 @@ final class JobScheduler {
 
       JobRecord active = activeJob;
       if (active != null && active.id.equals(target.id)) {
-        target.requestCancellation();
+        target.monitor.markCancellationRequested();
         result = new JsonObject();
         result.addProperty("job_id", target.id);
         result.addProperty("state", target.state());
@@ -451,16 +454,17 @@ final class JobScheduler {
       } else {
         ProgramJob queued = findQueuedJob(target.id);
         if (queued != null && programQueue.remove(queued)) {
-          target.cancelBeforeExecution();
-          JsonObject response = errorResponse(target.error());
+          target.monitor.requestCancellation();
+          String reason = "Cancelled before execution";
+          JsonObject response = errorResponse(reason);
           response.addProperty("job_id", target.id);
-          retainCompletedJob(target, results.snapshot(response));
+          retainCompletedJob(target, reason, results.snapshot(response));
           queued.completion.complete(response);
 
           result = new JsonObject();
           result.addProperty("job_id", target.id);
           result.addProperty("state", target.state());
-          result.addProperty("message", target.error());
+          result.addProperty("message", reason);
           return successResponse(result);
         }
 
@@ -533,13 +537,15 @@ final class JobScheduler {
     result.add("recent_jobs", recent);
   }
 
-  private void retainCompletedJob(JobRecord record, byte[] snapshot) {
-    record.result = results.retain(snapshot, record.finishedAt());
+  /** Finishes the job and enters it into history; the caller holds lifecycleLock. */
+  private void retainCompletedJob(JobRecord record, String error, byte[] snapshot) {
+    long now = System.currentTimeMillis();
+    record.finish(now, error, results.retain(snapshot, now));
     completedJobIds.addLast(record.id);
     while (completedJobIds.size() > JobResultStore.MAX_JOBS) {
       String expired = completedJobIds.pollFirst();
       JobRecord removed = expired == null ? null : jobs.remove(expired);
-      if (removed != null) results.forget(removed.result);
+      if (removed != null) results.forget(removed.result());
     }
   }
 

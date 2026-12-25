@@ -99,8 +99,9 @@ GhidraCliBridge -> BridgeRuntime
 owns the FIFO (256 jobs), history (1,000 jobs), cancellation routing, and status
 snapshots. It parses a control command once into `Control` and queues every other
 command for the program thread.
-`JobRecord` owns each job's state transitions, timestamps, and status
-projection; the scheduler keeps its lifecycle lock around those transitions.
+`JobRecord` holds each job's phase (queued, running, or finished with its
+outcome and retained result) and its status projection; the scheduler keeps its
+lifecycle lock around the phase transitions.
 Program requests supply a UUID before submission; duplicate retained IDs are
 rejected before enqueueing. `JobResultStore` retains immutable UTF-8 JSON snapshots
 after transaction/save completion and before response delivery. It limits each
