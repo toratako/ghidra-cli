@@ -43,7 +43,7 @@ final class BridgeServer {
   private final ExecutorService responseExecutor;
   private final Function<String, BridgeReply> requests;
   private final Runnable shutdown;
-  private final BooleanSupplier shutdownRequested;
+  private final BooleanSupplier shutdownComplete;
   private final Consumer<String> errors;
   private final Thread acceptor;
   private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
@@ -52,12 +52,12 @@ final class BridgeServer {
   BridgeServer(
       Function<String, BridgeReply> requests,
       Runnable shutdown,
-      BooleanSupplier shutdownRequested,
+      BooleanSupplier shutdownComplete,
       Consumer<String> errors)
       throws IOException {
     this.requests = requests;
     this.shutdown = shutdown;
-    this.shutdownRequested = shutdownRequested;
+    this.shutdownComplete = shutdownComplete;
     this.errors = errors;
     serverSocket = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
     connectionExecutor =
@@ -130,7 +130,7 @@ final class BridgeServer {
 
   private void acceptClients() {
     try {
-      while (!shutdownRequested.getAsBoolean()) {
+      while (!shutdownComplete.getAsBoolean()) {
         Socket client = serverSocket.accept();
         clients.add(client);
         readingClients.add(client);
@@ -141,12 +141,12 @@ final class BridgeServer {
         }
       }
     } catch (SocketException e) {
-      if (!shutdownRequested.getAsBoolean()) {
+      if (!shutdownComplete.getAsBoolean()) {
         errors.accept("Accept error: " + e.getMessage());
         shutdown.run();
       }
     } catch (IOException e) {
-      if (!shutdownRequested.getAsBoolean()) {
+      if (!shutdownComplete.getAsBoolean()) {
         errors.accept("Accept error: " + e.getMessage());
         shutdown.run();
       }
@@ -207,7 +207,7 @@ final class BridgeServer {
           });
       replyOwnsClient = true;
     } catch (IOException e) {
-      if (!shutdownRequested.getAsBoolean()) {
+      if (!shutdownComplete.getAsBoolean()) {
         errors.accept("Client error: " + e.getMessage());
       }
     } finally {
@@ -240,7 +240,7 @@ final class BridgeServer {
       out.println(gson.toJson(result));
       out.flush();
     } catch (IOException e) {
-      if (!shutdownRequested.getAsBoolean()) {
+      if (!shutdownComplete.getAsBoolean()) {
         errors.accept("Client response error: " + e.getMessage());
       }
     } finally {

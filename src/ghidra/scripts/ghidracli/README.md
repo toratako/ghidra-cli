@@ -121,7 +121,9 @@ rejects new program jobs and drains accepted work, keeping controls available.
 `shutdown_wait` completes only after the program thread saves and releases the
 session. On save failure it returns structured error detail and restores request
 acceptance with the same session/listener. Only successful completion closes the
-listener and returns to Ghidra. Shutdown signaling must remain responsive when
+listener and returns to Ghidra. `JobScheduler` keeps this lifecycle as one value
+(starting, running, draining, stopped) under its lock; draining and stopped carry
+the receipt that every `shutdown_wait` of that drain shares. Shutdown signaling must remain responsive when
 the queue is full; control handlers must not block while trying to append a shutdown
 sentinel.
 

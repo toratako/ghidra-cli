@@ -32,17 +32,26 @@ final class JobScheduler {
   private final long startTime = System.currentTimeMillis();
   private final ProgramSession session;
   private final CommandDispatcher commands;
-  private volatile boolean acceptingJobs;
-  private volatile boolean shutdownRequested;
-  private volatile boolean shutdownComplete;
-  private CompletableFuture<JsonObject> shutdownCompletion;
+  // Written under lifecycleLock. The server's threads also read it without the lock.
+  private volatile Lifecycle lifecycle = new Lifecycle.Starting();
   private volatile JobRecord activeJob;
 
   // Published only by the program thread; control requests never dereference Ghidra state.
-  private volatile String currentProgramNameSnapshot;
-  private volatile String currentProgramPathSnapshot;
-  private volatile String projectNameSnapshot;
-  private volatile int programCountSnapshot;
+  private volatile BridgeSnapshot snapshot = new BridgeSnapshot(null, null, null, 0);
+
+  /** The receipt answers every shutdown_wait that joined the same drain. */
+  private sealed interface Lifecycle {
+    record Starting() implements Lifecycle {}
+
+    record Running() implements Lifecycle {}
+
+    record Draining(CompletableFuture<JsonObject> receipt) implements Lifecycle {}
+
+    record Stopped(CompletableFuture<JsonObject> receipt) implements Lifecycle {}
+  }
+
+  private record BridgeSnapshot(
+      String programName, String programPath, String projectName, int programCount) {}
 
   JobScheduler(ProgramSession session, CommandDispatcher commands) {
     this.session = session;
@@ -51,11 +60,17 @@ final class JobScheduler {
 
   void start() {
     refreshBridgeSnapshot();
-    acceptingJobs = true;
+    synchronized (lifecycleLock) {
+      lifecycle = new Lifecycle.Running();
+    }
   }
 
   boolean isShutdownComplete() {
-    return shutdownComplete;
+    return lifecycle instanceof Lifecycle.Stopped;
+  }
+
+  private boolean acceptingJobs() {
+    return lifecycle instanceof Lifecycle.Running;
   }
 
   private static class ProgramJob {
@@ -77,8 +92,9 @@ final class JobScheduler {
     try {
       while (true) {
         ProgramJob job;
+        CompletableFuture<JsonObject> receipt = null;
         synchronized (lifecycleLock) {
-          while (programQueue.isEmpty() && !shutdownRequested) {
+          while (programQueue.isEmpty() && !(lifecycle instanceof Lifecycle.Draining)) {
             try {
               lifecycleLock.wait();
             } catch (InterruptedException e) {
@@ -90,11 +106,13 @@ final class JobScheduler {
           if (job != null) {
             activeJob = job.record;
             job.record.start();
+          } else {
+            receipt = ((Lifecycle.Draining) lifecycle).receipt();
           }
         }
         if (job != null) {
           executeProgramJob(job);
-        } else if (finishShutdown()) {
+        } else if (finishShutdown(receipt)) {
           return;
         }
       }
@@ -133,20 +151,21 @@ final class JobScheduler {
     job.completion.complete(result);
   }
 
-  void beginShutdown() {
+  CompletableFuture<JsonObject> beginShutdown() {
     synchronized (lifecycleLock) {
-      if (shutdownRequested) return;
-      shutdownCompletion = new CompletableFuture<>();
-      shutdownRequested = true;
-      acceptingJobs = false;
+      if (lifecycle instanceof Lifecycle.Draining draining) return draining.receipt();
+      if (lifecycle instanceof Lifecycle.Stopped stopped) return stopped.receipt();
+      CompletableFuture<JsonObject> receipt = new CompletableFuture<>();
+      lifecycle = new Lifecycle.Draining(receipt);
       // Wake an idle script thread without consuming bounded queue capacity.
       // The script thread exits only after all accepted jobs have drained.
       lifecycleLock.notifyAll();
+      return receipt;
     }
   }
 
   /** Runs on the program thread after every accepted job has completed. */
-  private boolean finishShutdown() {
+  private boolean finishShutdown(CompletableFuture<JsonObject> receipt) {
     JsonObject response;
     boolean saved = false;
     try {
@@ -168,16 +187,11 @@ final class JobScheduler {
               detail);
     }
     refreshBridgeSnapshot();
-    CompletableFuture<JsonObject> completion;
     synchronized (lifecycleLock) {
-      completion = shutdownCompletion;
-      shutdownComplete = saved;
-      if (!saved) {
-        shutdownRequested = false;
-        acceptingJobs = true;
-      }
+      // A failed save keeps the session and resumes accepting jobs.
+      lifecycle = saved ? new Lifecycle.Stopped(receipt) : new Lifecycle.Running();
     }
-    completion.complete(response);
+    receipt.complete(response);
     return saved;
   }
 
@@ -209,10 +223,7 @@ final class JobScheduler {
       // Wait outside the bounded program queue, without occupying a
       // connection thread. Controls remain available throughout draining.
       if ("shutdown_wait".equals(command)) {
-        synchronized (lifecycleLock) {
-          beginShutdown();
-          return BridgeReply.pending(shutdownCompletion);
-        }
+        return BridgeReply.pending(beginShutdown());
       }
 
       if ("job_result".equals(command)) {
@@ -237,7 +248,7 @@ final class JobScheduler {
       ProgramJob job = new ProgramJob(record, args, program);
 
       synchronized (lifecycleLock) {
-        if (!acceptingJobs) {
+        if (!acceptingJobs()) {
           return BridgeReply.immediate(
               errorResponse("Bridge is draining and is not accepting new program jobs"));
         }
@@ -355,7 +366,7 @@ final class JobScheduler {
   private JsonObject handlePing() {
     JsonObject result = new JsonObject();
     result.addProperty("message", "pong");
-    result.addProperty("bridge_state", acceptingJobs ? "running" : "draining");
+    result.addProperty("bridge_state", acceptingJobs() ? "running" : "draining");
     result.addProperty("queue_depth", programQueue.size());
     JobRecord active = activeJob;
     if (active != null) {
@@ -367,23 +378,23 @@ final class JobScheduler {
 
   private JsonObject handleBridgeInfo() {
     JsonObject result = new JsonObject();
-    String programName = currentProgramNameSnapshot;
+    BridgeSnapshot current = snapshot;
     result.addProperty("protocol_version", 4);
-    result.addProperty("current_program_path", currentProgramPathSnapshot);
-    result.addProperty("has_current_program", programName != null);
+    result.addProperty("current_program_path", current.programPath());
+    result.addProperty("has_current_program", current.programName() != null);
     result.addProperty("auto_save", true);
     result.addProperty("atomic_edits", true);
     result.addProperty("explicit_addresses", true);
     result.addProperty("named_import", true);
     result.addProperty("durable_shutdown", true);
-    if (programName != null) {
-      result.addProperty("current_program", programName);
+    if (current.programName() != null) {
+      result.addProperty("current_program", current.programName());
     }
     result.addProperty("uptime_ms", System.currentTimeMillis() - startTime);
-    if (projectNameSnapshot != null) {
-      result.addProperty("project_name", projectNameSnapshot);
+    if (current.projectName() != null) {
+      result.addProperty("project_name", current.projectName());
     }
-    result.addProperty("program_count", programCountSnapshot);
+    result.addProperty("program_count", current.programCount());
     addQueueSummary(result, false);
     return result;
   }
@@ -486,9 +497,11 @@ final class JobScheduler {
   }
 
   private void addQueueSummary(JsonObject result, boolean includeJobs) {
-    result.addProperty("bridge_state", acceptingJobs ? "running" : "draining");
-    result.addProperty("accepting_jobs", acceptingJobs);
-    result.addProperty("shutdown_requested", shutdownRequested);
+    result.addProperty("bridge_state", acceptingJobs() ? "running" : "draining");
+    result.addProperty("accepting_jobs", acceptingJobs());
+    result.addProperty(
+        "shutdown_requested",
+        lifecycle instanceof Lifecycle.Draining || lifecycle instanceof Lifecycle.Stopped);
     result.addProperty("queue_depth", programQueue.size());
 
     JobRecord active = activeJob;
@@ -545,11 +558,6 @@ final class JobScheduler {
     }
     // Read Ghidra state on the program lane, then publish one coherent
     // snapshot without holding the control lock during project traversal.
-    synchronized (lifecycleLock) {
-      currentProgramNameSnapshot = programName;
-      currentProgramPathSnapshot = programPath;
-      projectNameSnapshot = projectName;
-      programCountSnapshot = programCount;
-    }
+    snapshot = new BridgeSnapshot(programName, programPath, projectName, programCount);
   }
 }
