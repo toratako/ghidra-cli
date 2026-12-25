@@ -183,14 +183,11 @@ fn instruction_cfg_preserves_flows_body_boundaries_and_limits() {
             disjoint["nodes"][0]["body_intersection"],
             disjoint["body_ranges"]
         );
-        assert_eq!(
-            at(&disjoint, "boundaries", "0x00001500")["body_crossing"],
-            "exit"
-        );
-        assert_eq!(
-            at(&disjoint, "boundaries", "0x00001501")["body_crossing"],
-            "entry"
-        );
+        for (site, direction) in [("0x00001500", "exit"), ("0x00001501", "entry")] {
+            let crossing = at(&disjoint, "boundaries", site);
+            assert_eq!(crossing["kind"], "body_crossing", "{disjoint}");
+            assert_eq!(crossing["body_crossing"], direction, "{disjoint}");
+        }
         assert_eq!(
             rows(&command(&program, "unreachable", &[]), "nodes").len(),
             2
@@ -258,6 +255,17 @@ fn instruction_cfg_preserves_flows_body_boundaries_and_limits() {
             command(&program, "target", &[])["completion"]["scan"]["complete"],
             true
         );
+
+        ghidra(harness())
+            .args(["listing", "flow", "set", "0x1004", "--no-fallthrough"])
+            .with_project(test_project(), &program)
+            .run()
+            .assert_success();
+        let stopped = command(&program, "diamond", &[]);
+        let stop = at(&stopped, "boundaries", "0x00001004");
+        assert_eq!(stop["kind"], "no_fallthrough", "{stopped}");
+        assert_eq!(stop["target_state"], "not_applicable", "{stopped}");
+        assert!(stop["target"].is_null(), "{stopped}");
     });
     client.open_program(TEST_PROGRAM).unwrap();
     client.program_delete(&program).unwrap();

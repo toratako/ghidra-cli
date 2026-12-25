@@ -24,6 +24,7 @@ import ghidracli.session.ProgramSession;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /** Listing CFGs. Native blocks, and all native objects below, live for one request only. */
@@ -48,7 +49,37 @@ public final class InstructionCfg {
 
   private record Block(CodeBlock nativeBlock, String id, JsonObject json) {}
 
-  private record FlowKey(String from, Address site, Address target, String type, String kind) {}
+  private record FlowKey(String from, Address site, Address target, String type, Kind kind) {}
+
+  /** What one row claims. Calls and edges have their own collections; the rest are boundaries. */
+  private enum Kind {
+    CALL,
+    EDGE,
+    UNRESOLVED,
+    DELAY_SLOT,
+    BODY_CROSSING,
+    TERMINAL,
+    NO_FALLTHROUGH;
+
+    static Kind resolved(FlowType type) {
+      return type.isCall() ? CALL : EDGE;
+    }
+
+    static Kind unresolved(FlowType type) {
+      return type.isCall() ? CALL : UNRESOLVED;
+    }
+
+    String wireName() {
+      return name().toLowerCase(Locale.ROOT);
+    }
+  }
+
+  /** Unwinds the whole scan when the shared row budget is spent. */
+  private static final class EdgeLimitReached extends Exception {
+    EdgeLimitReached() {
+      super(null, null, false, false);
+    }
+  }
 
   /** A capture owns its model, identity map, traversal counters and output budget. */
   private final class Capture {
@@ -62,7 +93,6 @@ public final class InstructionCfg {
     private final JsonArray boundaries = new JsonArray();
     private final Set<FlowKey> emitted = new HashSet<>();
     private boolean blocksComplete = true;
-    private boolean flowsComplete = true;
     private long instructionsScanned;
     private long referencesScanned;
 
@@ -104,11 +134,15 @@ public final class InstructionCfg {
         nodes.add(row);
       }
 
-      for (Block block : blocks) {
-        session.monitor().checkCancelled();
-        if (!flowsComplete) break;
-        scan(block);
-        block.json().addProperty("flows_complete", flowsComplete);
+      boolean flowsComplete = true;
+      try {
+        for (Block block : blocks) {
+          session.monitor().checkCancelled();
+          scan(block);
+          block.json().addProperty("flows_complete", true);
+        }
+      } catch (EdgeLimitReached limit) {
+        flowsComplete = false;
       }
       result.add("nodes", nodes);
       result.add("edges", edges);
@@ -149,7 +183,7 @@ public final class InstructionCfg {
       return counts;
     }
 
-    private void scan(Block block) throws CancelledException {
+    private void scan(Block block) throws CancelledException, EdgeLimitReached {
       Set<Address> knownCalls = new HashSet<>();
       Set<Address> knownJumps = new HashSet<>();
       // Ghidra eagerly gathers this block's references. Output caps do not bound that
@@ -175,16 +209,13 @@ public final class InstructionCfg {
           // This is an operand pointer, not an instruction destination.
           FlowType effective = instruction.getFlowType();
           if (!hasIndirectFlow(instruction)) continue;
-          boolean call = effective.isCall();
-          boolean resolved = supplementPointer(block, instruction);
-          if (!flowsComplete) return;
-          if (!resolved
-              && !emit(block, site, null, effective, call ? "call" : "unresolved", target)) return;
-          (call ? knownCalls : knownJumps).add(site);
+          if (!supplementPointer(block, instruction)) {
+            emit(block, site, null, effective, Kind.unresolved(effective), target);
+          }
+          (effective.isCall() ? knownCalls : knownJumps).add(site);
         } else {
-          boolean call = type.isCall();
-          if (!emit(block, site, target, type, call ? "call" : "edge", null)) return;
-          if (call) knownCalls.add(site);
+          emit(block, site, target, type, Kind.resolved(type), null);
+          if (type.isCall()) knownCalls.add(site);
           else if (type.isJump()) knownJumps.add(site);
         }
       }
@@ -199,24 +230,19 @@ public final class InstructionCfg {
         Set<Address> known = type.isCall() ? knownCalls : knownJumps;
         if ((type.isCall() || type.isJump()) && !known.contains(site)) {
           boolean resolved = false;
-          boolean indirect = hasIndirectFlow(instruction);
           // getFlows includes inert/nonprimary override references.
           // A conditional indirect transfer can also contain a CBRANCH to
           // inst_next that guards its execution, not a resolved transfer target.
-          if (!indirect) {
+          if (hasIndirectFlow(instruction)) {
+            resolved = supplementPointer(block, instruction);
+          } else {
             for (Address target : directTargets(instruction, type.isCall())) {
               session.monitor().checkCancelled();
-              if (!emit(block, site, target, type, type.isCall() ? "call" : "edge", null)) return;
+              emit(block, site, target, type, Kind.resolved(type), null);
               resolved = true;
             }
           }
-          if (!resolved && indirect) {
-            resolved = supplementPointer(block, instruction);
-            if (!flowsComplete) return;
-          }
-          if (!resolved
-              && !emit(block, site, null, type, type.isCall() ? "call" : "unresolved", null))
-            return;
+          if (!resolved) emit(block, site, null, type, Kind.unresolved(type), null);
         }
 
         // Delay-slot execution is part of the native block even if its bytes lie
@@ -226,14 +252,15 @@ public final class InstructionCfg {
           session.monitor().checkCancelled();
           Instruction next = previous.getNext();
           if (next == null) break;
-          if (crosses(previous.getMinAddress(), next.getMinAddress())
-              && !emit(
-                  block,
-                  previous.getMinAddress(),
-                  next.getMinAddress(),
-                  RefType.FALL_THROUGH,
-                  "delay_slot",
-                  null)) return;
+          if (crosses(previous.getMinAddress(), next.getMinAddress())) {
+            emit(
+                block,
+                previous.getMinAddress(),
+                next.getMinAddress(),
+                RefType.FALL_THROUGH,
+                Kind.DELAY_SLOT,
+                null);
+          }
           previous = next;
         }
 
@@ -243,16 +270,15 @@ public final class InstructionCfg {
           Address fallthrough = instruction.getFallThrough();
           if (fallthrough != null) {
             if (!block.nativeBlock().contains(fallthrough)) {
-              if (!emit(block, site, fallthrough, RefType.FALL_THROUGH, "edge", null)) return;
+              emit(block, site, fallthrough, RefType.FALL_THROUGH, Kind.EDGE, null);
             } else if (crosses(site, fallthrough)) {
-              if (!emit(block, site, fallthrough, RefType.FALL_THROUGH, "body_crossing", null))
-                return;
+              emit(block, site, fallthrough, RefType.FALL_THROUGH, Kind.BODY_CROSSING, null);
             }
           }
           if (type.isTerminal()) {
-            if (!emit(block, site, null, type, "terminal", null)) return;
+            emit(block, site, null, type, Kind.TERMINAL, null);
           } else if (fallthrough == null && !type.isJump() && !type.isCall()) {
-            if (!emit(block, site, null, type, "no_fallthrough", null)) return;
+            emit(block, site, null, type, Kind.NO_FALLTHROUGH, null);
           }
         }
       }
@@ -260,7 +286,7 @@ public final class InstructionCfg {
 
     /** Resolve computed transfers only through exact typed pointer operands. */
     private boolean supplementPointer(Block block, Instruction instruction)
-        throws CancelledException {
+        throws CancelledException, EdgeLimitReached {
       boolean resolved = false;
       for (var reference : instruction.getReferencesFrom()) {
         session.monitor().checkCancelled();
@@ -292,13 +318,13 @@ public final class InstructionCfg {
               || pointerType == RefType.INDIRECTION
               || destination.isExternalReference())) continue;
           FlowType flow = instruction.getFlowType();
-          if (!emit(
+          emit(
               block,
               instruction.getMinAddress(),
               destination.getToAddress(),
               flow,
-              flow.isCall() ? "call" : "edge",
-              via)) return false;
+              Kind.resolved(flow),
+              via);
           resolved = true;
         }
       }
@@ -382,15 +408,14 @@ public final class InstructionCfg {
     }
 
     /** One shared cap includes boundary evidence and unresolved transfers; no free stubs. */
-    private boolean emit(
-        Block block, Address site, Address target, FlowType type, String kind, Address via)
-        throws CancelledException {
+    private void emit(
+        Block block, Address site, Address target, FlowType type, Kind kind, Address via)
+        throws CancelledException, EdgeLimitReached {
       session.monitor().checkCancelled();
       FlowKey key = new FlowKey(block.id(), site, target, type.toString(), kind);
-      if (emitted.contains(key)) return true;
+      if (emitted.contains(key)) return;
       if (edges.size() + calls.size() + boundaries.size() >= limits.maxEdges()) {
-        flowsComplete = false;
-        return false;
+        throw new EdgeLimitReached();
       }
       emitted.add(key);
       JsonObject row = new JsonObject();
@@ -417,9 +442,7 @@ public final class InstructionCfg {
       String state;
       if (target == null)
         state =
-            kind.equals("terminal") || kind.equals("no_fallthrough")
-                ? "not_applicable"
-                : "unresolved";
+            kind == Kind.TERMINAL || kind == Kind.NO_FALLTHROUGH ? "not_applicable" : "unresolved";
       else if (target.isExternalAddress()) state = "external";
       else if (session.program().getListing().getInstructionAt(target) == null)
         state = "missing_instruction";
@@ -429,13 +452,14 @@ public final class InstructionCfg {
       // A known address within a byte range is not necessarily an instruction start.
       if (!state.equals("included")) row.addProperty("to", (String) null);
       row.addProperty("target_state", state);
-      if (kind.equals("call")) calls.add(row);
-      else if (kind.equals("edge")) edges.add(row);
-      else {
-        row.addProperty("kind", kind);
-        boundaries.add(row);
+      switch (kind) {
+        case CALL -> calls.add(row);
+        case EDGE -> edges.add(row);
+        case UNRESOLVED, DELAY_SLOT, BODY_CROSSING, TERMINAL, NO_FALLTHROUGH -> {
+          row.addProperty("kind", kind.wireName());
+          boundaries.add(row);
+        }
       }
-      return true;
     }
   }
 }
