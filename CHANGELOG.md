@@ -5,15 +5,25 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Rust library: `bridge::start_bridge` takes an optional Java home and replaces
+  `ensure_bridge_running`. The `BridgeClient` adapters `find_string`, `find_text`,
+  `find_bytes`, and `find_bytes_regex` take `limit` directly and replace the
+  `_with_limit` variants. `find_string` also takes `filter` and `offset` and
+  replaces `find_string_page`. `BridgeClient::port` and `BridgeClient::shutdown`
+  are removed. `BridgeResponse` is no longer generic, installation detection
+  reports a `DetectionStatus`, and CLI argument types no longer implement
+  `Deserialize`.
+
 ### Fixed
 
-- Reopen the selected program when deleting it fails with a Java error, not only
-  with an exception.
-- Keep the bridge reachable when a connection accept failure starts a shutdown
-  whose final save fails. The bridge kept running without a listener, so commands
-  hung.
-- Report a fatal Java error from a bridge command as itself after rolling the
-  command back, instead of replacing it with a refusal to save.
+- Reopen the selected program when an internal Ghidra error, such as a failed
+  assertion, stops its deletion. No program stayed selected.
+- Accept clients again after a connection accept failure whose shutdown could not
+  save. The bridge kept running without a listener, so commands hung.
+- Roll back the command and release the program when a fatal Java error ends the
+  bridge. Cleanup refused to save and replaced the original error.
 - Keep the bridge running when `function delete`, `symbol delete`, or a namespace
   rename, move, or deletion selects only the final target of a very deep thunk
   chain. Listing the thunks that forward to it overflowed the stack and ended the
