@@ -185,12 +185,15 @@ fn analysis_rejects_invalid_wire_ranges_without_expanding_to_full() {
     let client = harness.client().unwrap();
     let name = create_fixture(&client);
     for (args, message) in [
-        (json!({"start": "0x1000"}), "together"),
+        (
+            json!({"start": "0x1000"}),
+            "start and end must be specified together",
+        ),
         (json!({"pending": "true"}), "boolean"),
         (json!({"start": null, "end": "0x10ff"}), "string"),
         (
             json!({"pending": true, "start": "0x1000", "end": "0x10ff"}),
-            "cannot be combined",
+            "pending cannot be combined with start/end",
         ),
         (
             json!({"start": "entry", "end": "0x10ff"}),

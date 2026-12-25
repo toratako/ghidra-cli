@@ -29,55 +29,71 @@ public final class AnalysisCommands {
     this.session = session;
   }
 
-  public JsonObject handleRun(JsonObject args) throws Exception {
-    boolean hasStart = args != null && args.has("start");
-    boolean hasEnd = args != null && args.has("end");
-    boolean pending = false;
-    if (args != null && args.has("pending")) {
-      JsonElement value = args.get("pending");
-      if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) {
-        throw new IllegalArgumentException("pending must be a boolean");
+  /** Which work one analysis_run request asks for, before any address is resolved. */
+  private sealed interface Scope {
+    record Full() implements Scope {}
+
+    record Pending() implements Scope {}
+
+    record Range(String start, String end) implements Scope {}
+
+    default String mode() {
+      return switch (this) {
+        case Full full -> "full";
+        case Pending pending -> "pending";
+        case Range range -> "range";
+      };
+    }
+
+    static Scope parse(JsonObject args) {
+      boolean hasStart = args != null && args.has("start");
+      boolean hasEnd = args != null && args.has("end");
+      boolean pending = false;
+      if (args != null && args.has("pending")) {
+        JsonElement value = args.get("pending");
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) {
+          throw new IllegalArgumentException("pending must be a boolean");
+        }
+        pending = value.getAsBoolean();
       }
-      pending = value.getAsBoolean();
+      if (hasStart != hasEnd) {
+        throw new IllegalArgumentException("start and end must be specified together");
+      }
+      if (pending && hasStart) {
+        throw new IllegalArgumentException("pending cannot be combined with start/end");
+      }
+      if (!hasStart) return pending ? new Pending() : new Full();
+      String start = requireString(args, "start");
+      String end = requireString(args, "end");
+      if (!AddressCodec.isValidSyntax(start) || !AddressCodec.isValidSyntax(end)) {
+        throw new IllegalArgumentException("start and end must be explicit addresses");
+      }
+      return new Range(start, end);
     }
-    if (hasStart != hasEnd) {
-      throw new IllegalArgumentException("start and end must be specified together");
-    }
-    if (pending && hasStart) {
-      throw new IllegalArgumentException("pending cannot be combined with start/end");
-    }
-    String startText = hasStart ? requireString(args, "start") : null;
-    String endText = hasEnd ? requireString(args, "end") : null;
-    if (hasStart
-        && (!AddressCodec.isValidSyntax(startText) || !AddressCodec.isValidSyntax(endText))) {
-      throw new IllegalArgumentException("start and end must be explicit addresses");
-    }
+  }
+
+  private interface Analysis {
+    void run() throws Exception;
+  }
+
+  public JsonObject handleRun(JsonObject args) throws Exception {
+    Scope scope = Scope.parse(args);
     if (session.program() == null) return errorResult("No program loaded");
 
-    AddressSet range = null;
     JsonObject receipt = new JsonObject();
-    receipt.addProperty("mode", pending ? "pending" : hasStart ? "range" : "full");
+    receipt.addProperty("mode", scope.mode());
     receipt.addProperty("program", session.programName());
-    if (hasStart) {
-      Address start = AddressCodec.parse(session.program().getAddressFactory(), startText);
-      Address end = AddressCodec.parse(session.program().getAddressFactory(), endText);
-      if (!start.getAddressSpace().equals(end.getAddressSpace())) {
-        throw new IllegalArgumentException("start and end must use the same address space");
-      }
-      if (start.compareTo(end) > 0) {
-        throw new IllegalArgumentException("start must not exceed end");
-      }
-      range = new AddressSet(start, end).intersect(session.program().getMemory());
-      if (range.isEmpty()) {
-        throw new IllegalArgumentException("Analysis range contains no program memory");
-      }
-      receipt.addProperty("start", AddressCodec.format(start));
-      receipt.addProperty("end", AddressCodec.format(end));
-    }
+    Analysis analysis =
+        switch (scope) {
+          case Scope.Full full -> session::analyzeAll;
+          case Scope.Pending pending -> session::analyzePending;
+          case Scope.Range range -> {
+            AddressSet seeds = seeds(range, receipt);
+            yield () -> session.analyzeRange(seeds);
+          }
+        };
     try {
-      if (pending) session.analyzePending();
-      else if (range != null) session.analyzeRange(range);
-      else session.analyzeAll();
+      analysis.run();
       receipt.addProperty("status", "success");
       receipt.addProperty("completed", true);
       receipt.addProperty(
@@ -92,6 +108,25 @@ public final class AnalysisCommands {
       result.add("detail", receipt);
       return result;
     }
+  }
+
+  /** The program memory inside the requested bounds, which the receipt reports as requested. */
+  private AddressSet seeds(Scope.Range range, JsonObject receipt) {
+    Address start = AddressCodec.parse(session.program().getAddressFactory(), range.start());
+    Address end = AddressCodec.parse(session.program().getAddressFactory(), range.end());
+    if (!start.getAddressSpace().equals(end.getAddressSpace())) {
+      throw new IllegalArgumentException("start and end must use the same address space");
+    }
+    if (start.compareTo(end) > 0) {
+      throw new IllegalArgumentException("start must not exceed end");
+    }
+    AddressSet seeds = new AddressSet(start, end).intersect(session.program().getMemory());
+    if (seeds.isEmpty()) {
+      throw new IllegalArgumentException("Analysis range contains no program memory");
+    }
+    receipt.addProperty("start", AddressCodec.format(start));
+    receipt.addProperty("end", AddressCodec.format(end));
+    return seeds;
   }
 
   public JsonObject handleOptionList(JsonObject args) throws Exception {
