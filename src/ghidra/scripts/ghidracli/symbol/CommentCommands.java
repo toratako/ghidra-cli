@@ -25,19 +25,26 @@ public final class CommentCommands {
     this.session = session;
   }
 
-  private int resolveCommentType(String typeStr) {
-    switch (typeStr.toUpperCase(Locale.ROOT)) {
-      case "EOL":
-        return CodeUnit.EOL_COMMENT;
-      case "PRE":
-        return CodeUnit.PRE_COMMENT;
-      case "POST":
-        return CodeUnit.POST_COMMENT;
-      case "PLATE":
-        return CodeUnit.PLATE_COMMENT;
-      default:
-        throw new IllegalArgumentException(
-            "Invalid comment type: " + typeStr + ". Must be one of: EOL, PRE, POST, PLATE");
+  /** The comment types this CLI edits; the constant name is the wire name. */
+  private enum Kind {
+    EOL(CodeUnit.EOL_COMMENT),
+    PRE(CodeUnit.PRE_COMMENT),
+    POST(CodeUnit.POST_COMMENT),
+    PLATE(CodeUnit.PLATE_COMMENT);
+
+    final int code;
+
+    Kind(int code) {
+      this.code = code;
+    }
+
+    static Kind parse(String text) {
+      String name = text.toUpperCase(Locale.ROOT);
+      for (Kind kind : values()) {
+        if (kind.name().equals(name)) return kind;
+      }
+      throw new IllegalArgumentException(
+          "Invalid comment type: " + text + ". Must be one of: EOL, PRE, POST, PLATE");
     }
   }
 
@@ -49,14 +56,6 @@ public final class CommentCommands {
 
     Listing listing = session.program().getListing();
     JsonArray comments = new JsonArray();
-
-    int[][] commentTypes = {
-      {CodeUnit.EOL_COMMENT},
-      {CodeUnit.PRE_COMMENT},
-      {CodeUnit.POST_COMMENT},
-      {CodeUnit.PLATE_COMMENT}
-    };
-    String[] commentNames = {"EOL", "PRE", "POST", "PLATE"};
 
     // Include every address space supported by Ghidra's persistent address map,
     // matching comment set/get even for register, stack and variable addresses.
@@ -77,10 +76,10 @@ public final class CommentCommands {
       if (query.isFull()) break;
 
       Address addr = addrIter.next();
-      for (int i = 0; i < commentNames.length; i++) {
+      for (Kind kind : Kind.values()) {
         if (query.isFull()) break;
 
-        String text = listing.getComment(commentTypes[i][0], addr);
+        String text = listing.getComment(kind.code, addr);
         if (text != null) {
           if (!query.include(text)) {
             continue;
@@ -88,7 +87,7 @@ public final class CommentCommands {
 
           JsonObject commentObj = new JsonObject();
           commentObj.addProperty("address", AddressCodec.format(addr));
-          commentObj.addProperty("type", commentNames[i]);
+          commentObj.addProperty("type", kind.name());
           commentObj.addProperty("text", text);
           comments.add(commentObj);
           query.record();
@@ -114,17 +113,12 @@ public final class CommentCommands {
 
       Listing listing = session.program().getListing();
 
-      int[] types = {
-        CodeUnit.EOL_COMMENT, CodeUnit.PRE_COMMENT, CodeUnit.POST_COMMENT, CodeUnit.PLATE_COMMENT
-      };
-      String[] names = {"EOL", "PRE", "POST", "PLATE"};
-
       JsonArray comments = new JsonArray();
-      for (int i = 0; i < types.length; i++) {
-        String text = listing.getComment(types[i], addr);
+      for (Kind kind : Kind.values()) {
+        String text = listing.getComment(kind.code, addr);
         if (text != null) {
           JsonObject commentObj = new JsonObject();
-          commentObj.addProperty("type", names[i]);
+          commentObj.addProperty("type", kind.name());
           commentObj.addProperty("text", text);
           comments.add(commentObj);
         }
@@ -154,7 +148,7 @@ public final class CommentCommands {
       Address addr = AnnotationAddresses.parse(session.program().getAddressFactory(), addressStr);
       if (addr == null) return errorResult("Invalid address: " + addressStr);
 
-      int commentType = resolveCommentType(commentTypeStr);
+      int commentType = Kind.parse(commentTypeStr).code;
       Listing listing = session.program().getListing();
 
       listing.setComment(addr, commentType, text);
@@ -180,22 +174,14 @@ public final class CommentCommands {
     }
 
     try {
-      int[] types =
-          all
-              ? new int[] {
-                CodeUnit.EOL_COMMENT,
-                CodeUnit.PRE_COMMENT,
-                CodeUnit.POST_COMMENT,
-                CodeUnit.PLATE_COMMENT
-              }
-              : new int[] {resolveCommentType(commentTypeStr)};
+      Kind[] kinds = all ? Kind.values() : new Kind[] {Kind.parse(commentTypeStr)};
       Address addr = AnnotationAddresses.parse(session.program().getAddressFactory(), addressStr);
       if (addr == null) return errorResult("Invalid address: " + addressStr);
 
       Listing listing = session.program().getListing();
 
-      for (int type : types) {
-        listing.setComment(addr, type, null);
+      for (Kind kind : kinds) {
+        listing.setComment(addr, kind.code, null);
       }
 
       JsonObject result = new JsonObject();
