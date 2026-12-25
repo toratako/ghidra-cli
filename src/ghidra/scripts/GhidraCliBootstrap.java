@@ -3,6 +3,7 @@
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import ghidra.app.script.GhidraScript;
+import ghidra.framework.Application;
 import ghidracli.project.ImportSupport;
 import ghidracli.project.ProjectArchive;
 import ghidracli.project.ProjectDeletion;
@@ -17,30 +18,36 @@ public class GhidraCliBootstrap extends GhidraScript {
     JsonObject args = JsonParser.parseString(Files.readString(Path.of(paths[0]))).getAsJsonObject();
     JsonObject result;
     try {
-      if (args.has("archive_operation")) {
-        result = ProjectArchive.run(args, monitor);
-      } else if (args.has("delete_project")) {
-        result = ProjectDeletion.run(args.get("delete_project").getAsString());
-      } else if (args.has("create_project") && args.get("create_project").getAsBoolean()) {
-        result = new JsonObject();
-        result.addProperty("status", "success");
-        result.addProperty(
-            "ghidra_settings", ghidra.framework.Application.getUserSettingsDirectory().toString());
-        result.addProperty(
-            "ghidra_cache", ghidra.framework.Application.getUserCacheDirectory().toString());
-      } else {
-        boolean analyze = args.has("analyze") && args.get("analyze").getAsBoolean();
-        result =
-            ImportSupport.run(
-                state.getProject(),
-                args,
-                this,
-                monitor,
-                analyze ? program -> analyzeAll(program) : null);
-      }
+      String operation = args.get("operation").getAsString();
+      result =
+          switch (operation) {
+            case "import" -> {
+              boolean analyze = args.get("analyze").getAsBoolean();
+              yield ImportSupport.run(
+                  state.getProject(),
+                  args,
+                  this,
+                  monitor,
+                  analyze ? program -> analyzeAll(program) : null);
+            }
+            case "create_project" -> createdProject();
+            case "delete_project" -> ProjectDeletion.run(args.get("project").getAsString());
+            case "archive", "restore" -> ProjectArchive.run(args, monitor);
+            default ->
+                throw new IllegalArgumentException("Unknown bootstrap operation: " + operation);
+          };
     } catch (Exception error) {
       result = ImportSupport.failure(error);
     }
     Files.writeString(Path.of(paths[1]), result.toString(), StandardCharsets.UTF_8);
+  }
+
+  /** Opening the headless project already created it; report where Ghidra keeps its state. */
+  private static JsonObject createdProject() {
+    JsonObject result = new JsonObject();
+    result.addProperty("status", "success");
+    result.addProperty("ghidra_settings", Application.getUserSettingsDirectory().toString());
+    result.addProperty("ghidra_cache", Application.getUserCacheDirectory().toString());
+    return result;
   }
 }

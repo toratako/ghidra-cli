@@ -124,28 +124,26 @@ fn bootstrap(
     operation: GarOperation,
     installation: &Installation,
 ) -> Result<Value> {
-    #[derive(serde::Serialize)]
-    struct Request<'a> {
-        archive_operation: GarOperation,
-        project_path: &'a Path,
-        file: &'a Path,
-        workspace: &'a Path,
-    }
     let work = tempfile::Builder::new()
         .prefix("ghidra-cli-archive-")
         .tempdir()?;
     let result = (|| {
-        let args = serde_json::to_value(Request {
-            archive_operation: operation,
+        let paths = import::GarPaths {
             project_path: project,
             file,
-            workspace: work.path(),
-        })
-        .context("GAR bootstrap paths cannot be represented as UTF-8")?;
+            workspace: work
+                .path()
+                .to_str()
+                .context("GAR bootstrap paths cannot be represented as UTF-8")?,
+        };
+        let request = match operation {
+            GarOperation::Archive => import::BootstrapRequest::Archive(paths),
+            GarOperation::Restore => import::BootstrapRequest::Restore(paths),
+        };
         import::run_bootstrap(
             &work.path().join("bootstrap"),
             installation,
-            &args,
+            &request,
             None,
             None,
         )

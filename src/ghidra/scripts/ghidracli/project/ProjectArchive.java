@@ -34,7 +34,7 @@ public final class ProjectArchive {
   }
 
   private JsonObject execute(JsonObject args) throws Exception {
-    String operation = args.get("archive_operation").getAsString();
+    String operation = args.get("operation").getAsString();
     // Rust resolves the filesystem identity before preflight and lifecycle
     // locking. Preserve those paths when taking Ghidra's lock and doing I/O.
     Path project = Path.of(args.get("project_path").getAsString()).toAbsolutePath();
@@ -48,9 +48,6 @@ public final class ProjectArchive {
     Exception failure = null;
     try {
       stage("preflight");
-      if (!operation.equals("archive") && !operation.equals("restore")) {
-        throw new IOException("Unknown GAR operation: " + operation);
-      }
       ProjectLocator locator = locator(project);
       Path data = locator.getProjectDir().toPath();
       Path marker = locator.getMarkerFile().toPath();

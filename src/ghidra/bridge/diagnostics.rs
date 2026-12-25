@@ -135,7 +135,7 @@ pub fn runtime_check(config: &Config, install: &Installation) -> Result<Value> {
     let receipt = import::run_bootstrap(
         &project,
         install,
-        &json!({"create_project": true}),
+        &import::BootstrapRequest::CreateProject,
         Some(config.get_launch_timeout()?),
         None,
     )?;

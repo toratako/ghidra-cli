@@ -36,7 +36,7 @@ public class CheckGarFailures extends GhidraScript {
         Path target = root.resolve("failure-target");
         Path output = root.resolve("failure-output.gar");
         JsonObject request = new JsonObject();
-        request.addProperty("archive_operation", operation);
+        request.addProperty("operation", operation);
         request.addProperty("workspace", root.toString());
         request.addProperty(
             "project_path", (operation.equals("archive") ? source : target).toString());

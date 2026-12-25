@@ -37,7 +37,7 @@ public class CheckGarSnapshot extends GhidraScript {
     for (String operation : new String[] {"archive", "restore"}) {
       Path target = root.resolve("restored");
       JsonObject request = new JsonObject();
-      request.addProperty("archive_operation", operation);
+      request.addProperty("operation", operation);
       request.addProperty("workspace", root.toString());
       request.addProperty(
           "project_path", (operation.equals("archive") ? source : target).toString());

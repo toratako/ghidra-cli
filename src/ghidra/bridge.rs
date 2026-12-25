@@ -507,7 +507,7 @@ pub fn delete_project(project_path: &Path, installation: &Installation) -> Resul
         let result = import::run_bootstrap(
             &work.path().join("deletion"),
             installation,
-            &serde_json::json!({"delete_project": project}),
+            &import::BootstrapRequest::DeleteProject { project: &project },
             None,
             None,
         )?;

@@ -43,6 +43,30 @@ pub struct OneShotImportReceipt {
     pub loader_diagnostics: LoaderDiagnostics,
 }
 
+/// The one operation a short-lived `GhidraCliBootstrap.java` run performs.
+#[derive(Serialize)]
+#[serde(tag = "operation", rename_all = "snake_case")]
+pub(super) enum BootstrapRequest<'a> {
+    Import {
+        binary_path: &'a str,
+        #[serde(flatten)]
+        options: &'a OneShotImportOptions,
+    },
+    CreateProject,
+    DeleteProject {
+        project: &'a Path,
+    },
+    Archive(GarPaths<'a>),
+    Restore(GarPaths<'a>),
+}
+
+#[derive(Serialize)]
+pub(super) struct GarPaths<'a> {
+    pub project_path: &'a Path,
+    pub file: &'a Path,
+    pub workspace: &'a str,
+}
+
 /// Load with the requested name/options, analyze, save, release, and exit before
 /// returning the saved program and loader diagnostics. A private JSON receipt confirms script success;
 /// a zero headless exit status alone does not establish that the script succeeded.
@@ -53,17 +77,26 @@ pub fn import_oneshot(
     options: &OneShotImportOptions,
     java_home_override: Option<&Path>,
 ) -> Result<OneShotImportReceipt> {
-    let mut args = serde_json::to_value(options)?;
-    args["binary_path"] =
-        serde_json::to_value(binary_path).context("Binary path cannot be represented as UTF-8")?;
-    let result = run_bootstrap(project_path, installation, &args, None, java_home_override)?;
+    let request = BootstrapRequest::Import {
+        binary_path: binary_path
+            .to_str()
+            .context("Binary path cannot be represented as UTF-8")?,
+        options,
+    };
+    let result = run_bootstrap(
+        project_path,
+        installation,
+        &request,
+        None,
+        java_home_override,
+    )?;
     serde_json::from_value(result).context("Invalid import completion receipt")
 }
 
 pub(super) fn run_bootstrap(
     project_path: &Path,
     installation: &Installation,
-    args: &Value,
+    request: &BootstrapRequest<'_>,
     timeout: Option<Duration>,
     java_home_override: Option<&Path>,
 ) -> Result<Value> {
@@ -83,10 +116,10 @@ pub(super) fn run_bootstrap(
     let work = tempfile::tempdir().map_err(|e| {
         crate::error::path_io("import.temporary_directory", &std::env::temp_dir(), e)
     })?;
-    let request = work.path().join("request.json");
+    let request_file = work.path().join("request.json");
     let receipt = work.path().join("receipt.json");
-    std::fs::write(&request, serde_json::to_vec(args)?)
-        .map_err(|e| crate::error::path_io("import.request_write", &request, e))?;
+    std::fs::write(&request_file, serde_json::to_vec(request)?)
+        .map_err(|e| crate::error::path_io("import.request_write", &request_file, e))?;
     let arguments = [
         directory.as_os_str().to_owned(),
         project_path
@@ -98,7 +131,7 @@ pub(super) fn run_bootstrap(
         scripts.into_os_string(),
         "-preScript".into(),
         "GhidraCliBootstrap.java".into(),
-        request.as_os_str().to_owned(),
+        request_file.as_os_str().to_owned(),
         receipt.as_os_str().to_owned(),
     ];
     let mut cmd = headless_command(installation, &arguments, java_home_override)?;
@@ -235,7 +268,7 @@ mod tests {
         let error = run_bootstrap(
             &requested,
             &unavailable_installation(work.path()),
-            &json!({}),
+            &BootstrapRequest::CreateProject,
             None,
             None,
         )
