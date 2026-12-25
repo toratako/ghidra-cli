@@ -26,15 +26,23 @@ public final class ProgramSession {
   private final ScriptAccess script;
   private final Object consumer = new Object();
   private final DecompilerSession decompiler = new DecompilerSession();
-  private ProgramTransaction requestTransaction;
-  private boolean requestActive;
+  private Request request;
+  // Both outlive their request: the dispatcher reports the saves of a failed request, and a
+  // rollback can stay pending until another owner closes its transaction.
   private final List<String> requestSavedPrograms = new ArrayList<>();
-  private boolean atomicRequest;
-  private long requestModification;
-  private SaveFailure saveFailure;
-  private JsonProtocol.CommandException requestFailure;
+  private ProgramTransaction requestTransaction;
 
   public record RequestOutcome(boolean saved, boolean rolledBack, boolean cancelled) {}
+
+  /** The program request being served; null between requests. */
+  private static final class Request {
+    // Selection can save the previous Program before a command transaction
+    // exists, so a request becomes atomic only once its target is open.
+    boolean atomic;
+    long modification;
+    // Ending or saving the same transaction again would hide this failure.
+    Exception failure;
+  }
 
   /** Saving failed after transaction completion; edits must not be replayed. */
   public static final class SaveFailure extends Exception {
@@ -187,14 +195,9 @@ public final class ProgramSession {
    */
   public void beginRequest(boolean atomic, String command, String requestedProgram)
       throws Exception {
-    if (requestActive) throw transactionFailure("A program request is already active");
-    saveFailure = null;
-    requestFailure = null;
+    if (request != null) throw transactionFailure("A program request is already active");
     requestSavedPrograms.clear();
-    // Selection can save the previous Program before a command transaction
-    // exists. Its durable effects still belong to this request's receipt.
-    atomicRequest = false;
-    requestActive = true;
+    request = new Request();
     try {
       monitor().checkCancelled();
       if (requestedProgram != null) open(findProgram(requestedProgram), monitor(), false);
@@ -204,11 +207,10 @@ public final class ProgramSession {
             "Cannot start an atomic command while another transaction is active. "
                 + "Close the transaction through its owning script, then retry; it has not been ended or modified.");
       }
-      atomicRequest = atomic;
+      request.atomic = atomic;
       startRequestTransaction("ghidra-cli: " + command);
     } catch (Exception | Error failure) {
-      requestActive = false;
-      atomicRequest = false;
+      request = null;
       throw failure;
     }
   }
@@ -221,16 +223,14 @@ public final class ProgramSession {
     if (program() != null) {
       try {
         requestTransaction = transaction(description);
-        requestModification = program().getModificationNumber();
+        request.modification = program().getModificationNumber();
       } catch (RuntimeException | Error failure) {
         if (failure instanceof Error error && JsonProtocol.isFatalError(error)) throw error;
         // Preview can end its untouched request transaction before
         // starting or restoring another. A failed start must not let
         // completion save pending edits from an earlier request.
-        requestFailure =
-            transactionFailure(
-                "Could not start command transaction: " + JsonProtocol.errorMessage(failure));
-        throw requestFailure;
+        throw failRequest(
+            "Could not start command transaction: " + JsonProtocol.errorMessage(failure));
       }
     }
   }
@@ -241,26 +241,30 @@ public final class ProgramSession {
         requestTransaction.end(commit);
       } catch (RuntimeException | Error failure) {
         if (failure instanceof Error error && JsonProtocol.isFatalError(error)) throw error;
-        if (!commit && requestFailure == null) {
+        if (!commit && request != null && request.failure == null) {
           // A native listener can throw after rollback has closed the root.
           // Preview completion must not then save earlier pending edits.
-          requestFailure =
-              transactionFailure(
-                  "Could not roll back command transaction: " + JsonProtocol.errorMessage(failure));
+          failRequest(
+              "Could not roll back command transaction: " + JsonProtocol.errorMessage(failure));
         }
         throw failure;
       } finally {
         if (requestTransaction.isEnded()) requestTransaction = null;
       }
       if (!commit && program().getCurrentTransactionInfo() != null) {
-        requestFailure =
-            transactionFailure(
-                "Rollback is pending an unclosed transaction. "
-                    + "Keep the bridge running and close that transaction through its owning script. "
-                    + "The command's changes must not be saved or replayed.");
-        throw requestFailure;
+        throw failRequest(
+            "Rollback is pending an unclosed transaction. "
+                + "Keep the bridge running and close that transaction through its owning script. "
+                + "The command's changes must not be saved or replayed.");
       }
     }
+  }
+
+  /** Every later attempt to save or finish the active request reports this failure instead. */
+  private JsonProtocol.CommandException failRequest(String message) {
+    JsonProtocol.CommandException failure = transactionFailure(message);
+    if (request != null) request.failure = failure;
+    return failure;
   }
 
   private static JsonProtocol.CommandException transactionFailure(String message) {
@@ -277,14 +281,14 @@ public final class ProgramSession {
    */
   public <T> T preview(String description, Callable<T> operation) throws Exception {
     var info = program().getCurrentTransactionInfo();
-    if (!requestActive
-        || !atomicRequest
+    if (request == null
+        || !request.atomic
         || requestTransaction == null
         || !requestTransaction.isSoleOwner()
         || info == null) {
       throw new IllegalStateException("Preview requires the sole owned request transaction");
     }
-    if (program().getModificationNumber() != requestModification) {
+    if (program().getModificationNumber() != request.modification) {
       throw new IllegalStateException("Preview must run before any changes in the request");
     }
     String requestDescription = info.getDescription();
@@ -302,14 +306,11 @@ public final class ProgramSession {
 
   public RequestOutcome finishRequest(boolean successful) throws Exception {
     try {
-      if (requestFailure != null) throw requestFailure;
-      // An explicit save can fail while ending its native transaction.
-      // Preserve that failure instead of retrying the same transaction entry.
-      if (saveFailure != null) throw saveFailure;
+      if (request.failure != null) throw request.failure;
       boolean cancelled = monitor().isCancelled();
       boolean rolledBack = false;
       if (requestTransaction != null) {
-        if (atomicRequest && !requestTransaction.isSoleOwner()) {
+        if (request.atomic && !requestTransaction.isSoleOwner()) {
           // Mark only our owned root for rollback. Never commit a
           // failed atomic edit simply because native code leaked a child.
           endRequestTransaction(false);
@@ -320,7 +321,7 @@ public final class ProgramSession {
         }
         boolean aborted = requestTransaction.isAborted();
         rolledBack =
-            atomicRequest && (!successful || cancelled)
+            request.atomic && (!successful || cancelled)
                 || aborted && requestTransaction.isSoleOwner();
         endRequestTransaction(!rolledBack);
         if (aborted && !rolledBack) {
@@ -335,25 +336,24 @@ public final class ProgramSession {
       if (!rolledBack) saved = save() || saved;
       return new RequestOutcome(saved, rolledBack, cancelled);
     } finally {
-      requestActive = false;
-      atomicRequest = false;
+      request = null;
     }
   }
 
   /** Flush committed changes before acknowledging a request or releasing a program. */
   public boolean save() throws Exception {
-    if (requestActive && requestFailure != null) throw requestFailure;
-    if (requestActive && saveFailure != null) throw saveFailure;
-    if (requestActive && atomicRequest && requestTransaction != null) {
-      throw transactionFailure("Cannot save before an atomic request has finished");
+    if (request != null) {
+      if (request.failure != null) throw request.failure;
+      if (request.atomic && requestTransaction != null) {
+        throw transactionFailure("Cannot save before an atomic request has finished");
+      }
     }
     if (requestTransaction != null && requestTransaction.isAborted()) {
       // Explicit export/selection saves must not publish an aborted
       // request or flush unrelated edits retained from an earlier failure.
-      requestFailure =
-          transactionFailure("Ghidra aborted the command transaction. Changes were not saved.");
+      var aborted = failRequest("Ghidra aborted the command transaction. Changes were not saved.");
       endRequestTransaction(!requestTransaction.isSoleOwner());
-      throw requestFailure;
+      throw aborted;
     }
     try {
       endRequestTransaction(true);
@@ -367,7 +367,7 @@ public final class ProgramSession {
       if (program().isChanged()) {
         throw new IllegalStateException("Program still has unsaved changes");
       }
-      if (requestActive && !requestSavedPrograms.contains(programPath())) {
+      if (request != null && !requestSavedPrograms.contains(programPath())) {
         requestSavedPrograms.add(programPath());
       }
       return true;
@@ -375,7 +375,7 @@ public final class ProgramSession {
       if (failure instanceof Error error && JsonProtocol.isFatalError(error)) throw error;
       SaveFailure error =
           failure instanceof SaveFailure ? (SaveFailure) failure : new SaveFailure(failure);
-      if (requestActive) saveFailure = error;
+      if (request != null) request.failure = error;
       throw error;
     }
   }
@@ -444,7 +444,7 @@ public final class ProgramSession {
     decompiler.close();
     if (program() != null) program().release(consumer);
     setProgram((Program) domObj);
-    if (requestActive && startTransaction) startRequestTransaction("ghidra-cli: open program");
+    if (request != null && startTransaction) startRequestTransaction("ghidra-cli: open program");
   }
 
   public void closeProgram() throws Exception {
