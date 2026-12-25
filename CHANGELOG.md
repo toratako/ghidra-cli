@@ -20,10 +20,9 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Reopen the selected program when an internal Ghidra error, such as a failed
   assertion, stops its deletion. No program stayed selected.
-- Accept clients again after a connection accept failure whose shutdown could not
-  save. The bridge kept running without a listener, so commands hung.
-- Roll back the command and release the program when a fatal Java error ends the
-  bridge. Cleanup refused to save and replaced the original error.
+- Keep the listener open after a connection accept failure whose shutdown could not
+  save, so the bridge answers again once connections can be accepted. It kept
+  running without a listener, so commands hung.
 - Keep the bridge running when `function delete`, `symbol delete`, or a namespace
   rename, move, or deletion selects only the final target of a very deep thunk
   chain. Listing the thunks that forward to it overflowed the stack and ended the
