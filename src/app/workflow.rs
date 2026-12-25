@@ -133,6 +133,32 @@ impl BridgeExecution {
     }
 }
 
+/// How a command relates to the program selected in the bridge.
+pub(super) enum ProgramScope {
+    /// Reads a file of its own, so the bridge keeps whatever program it has open.
+    File,
+    /// Works on the project's files: its operand is no selection, and none is opened for it.
+    Project,
+    /// Makes its operand the selection.
+    Open,
+    /// Works on the program chosen by the command, the batch, or the configuration.
+    Selected,
+}
+
+impl ProgramScope {
+    pub(super) fn of(command: &Commands) -> Self {
+        use cli::{ProgramCommands, TypeArchiveCommands, TypeCommands};
+        match command {
+            Commands::Type(TypeCommands::Archive(TypeArchiveCommands::Inspect(_))) => Self::File,
+            Commands::Program(ProgramCommands::Delete(_) | ProgramCommands::List(_)) => {
+                Self::Project
+            }
+            Commands::Program(ProgramCommands::Open(_)) => Self::Open,
+            _ => Self::Selected,
+        }
+    }
+}
+
 /// Execute one command; selection observations belong to the invocation above.
 fn execute_single(
     cli: &Cli,
@@ -143,86 +169,56 @@ fn execute_single(
     selection: &ProgramSelection,
     fetch: &FetchParams,
 ) -> anyhow::Result<serde_json::Value> {
-    let archive_inspection = matches!(
-        &cli.command,
-        Commands::Type(cli::TypeCommands::Archive(
-            cli::TypeArchiveCommands::Inspect(_)
-        ))
-    );
-    // File operands and their --program options are not selection targets.
-    // Within a batch these operations still retain its inherited selection.
-    let project_operation = matches!(
-        &cli.command,
-        Commands::Program(cli::ProgramCommands::Delete(_) | cli::ProgramCommands::List(_))
-    );
-    let selected_program = if archive_inspection {
-        None
-    } else if project_operation {
-        inherited_program
-    } else {
-        cli.target_program()
-            .map(str::to_owned)
-            .or(inherited_program)
-    };
-
-    if matches!(
-        &cli.command,
-        Commands::Program(cli::ProgramCommands::Save(_))
-    ) {
-        let mut save_cli = cli.clone();
-        save_cli.program = selected_program;
-        return management::program_save_result(&save_cli, selection).map(|(value, _)| value);
-    }
-
-    // Import owns its workflow and selects only the actual imported program.
-    if let Commands::Program(cli::ProgramCommands::Import(args)) = &cli.command {
-        let installation = config.get_ghidra_installation()?;
-        return import::run_import(cli, output, args, project_path, &installation, selection);
-    }
-
-    let startup_program = if project_operation || archive_inspection {
-        None
-    } else {
-        selected_program
-            .clone()
-            .or_else(|| config.default_program.clone())
-    };
-    let client = if let Some(port) = bridge::is_bridge_running(project_path) {
-        // Capability checks do not provide authoritative program selection.
-        connect_program_bridge(port)?
-    } else {
-        let installation = config.get_ghidra_installation()?;
-        let mode = if let Some(program) = startup_program {
-            BridgeStartMode::Process {
-                program_name: program,
-            }
-        } else {
-            BridgeStartMode::Project
-        };
-
-        output.progress("Starting Ghidra bridge...");
-        let port =
-            bridge::start_bridge(project_path, &installation, mode, cli.java_home.as_deref())?;
-        output.progress("Bridge ready.");
-        connect_program_bridge(port)?
-    };
-    // A file archive query must not replace a batch's intended Program
-    // with the unrelated Program currently open in the bridge.
-    let client = if archive_inspection {
-        client
-    } else {
-        client.with_selection(selection.clone())
-    };
-    let client = match selected_program {
-        Some(program)
-            if !matches!(
-                &cli.command,
-                Commands::Program(cli::ProgramCommands::Open(_))
-            ) =>
-        {
-            client.with_program(program)
+    let chosen = cli
+        .target_program()
+        .map(str::to_owned)
+        .or_else(|| inherited_program.clone());
+    match &cli.command {
+        Commands::Program(cli::ProgramCommands::Save(_)) => {
+            return management::save_program(project_path, chosen.as_deref(), selection)
+                .map(|(value, _)| value);
         }
-        _ => client,
+        // Import owns its workflow and selects only the actual imported program.
+        Commands::Program(cli::ProgramCommands::Import(args)) => {
+            let installation = config.get_ghidra_installation()?;
+            return import::run_import(cli, output, args, project_path, &installation, selection);
+        }
+        _ => {}
+    }
+
+    let scope = ProgramScope::of(&cli.command);
+    // The program the request names, and the one opened if the bridge must start.
+    let (target, startup) = match scope {
+        ProgramScope::File => (None, None),
+        ProgramScope::Project => (inherited_program, None),
+        ProgramScope::Open => (None, chosen),
+        ProgramScope::Selected => {
+            let startup = chosen.clone().or_else(|| config.default_program.clone());
+            (chosen, startup)
+        }
     };
+    let port = match bridge::is_bridge_running(project_path) {
+        Some(port) => port,
+        None => {
+            let installation = config.get_ghidra_installation()?;
+            let mode = match startup {
+                Some(program_name) => BridgeStartMode::Process { program_name },
+                None => BridgeStartMode::Project,
+            };
+            output.progress("Starting Ghidra bridge...");
+            let port =
+                bridge::start_bridge(project_path, &installation, mode, cli.java_home.as_deref())?;
+            output.progress("Bridge ready.");
+            port
+        }
+    };
+    // Capability checks do not provide authoritative program selection.
+    let mut client = connect_program_bridge(port)?;
+    if !matches!(scope, ProgramScope::File) {
+        client = client.with_selection(selection.clone());
+    }
+    if let Some(program) = target {
+        client = client.with_program(program);
+    }
     execute_via_bridge(&client, &cli.command, output, fetch)
 }

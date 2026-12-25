@@ -138,17 +138,23 @@ fn bridge_stop(project_path: &Path, output: Output) -> anyhow::Result<Value> {
 
 /// Flush pending changes in place; a stopped bridge has nothing pending.
 pub(super) fn handle_program_save(cli: &Cli, output: Output) -> anyhow::Result<()> {
-    let (result, message) = program_save_result(cli, &ProgramSelection::default())?;
+    let config = load_config(&cli.projects_dir)?;
+    let project_path = resolve_project_path(&cli.project, &config)?;
+    let selection = ProgramSelection::default();
+    let (result, message) =
+        save_program(&project_path, cli.target_program(), &selection).map_err(|error| {
+            super::recovery::job_result(error, &project_path, cli.projects_dir.as_deref())
+        })?;
     output.result(&result, &message)
 }
 
-pub(super) fn program_save_result(
-    cli: &Cli,
+/// The save receipt and its human-readable message.
+pub(super) fn save_program(
+    project_path: &Path,
+    program: Option<&str>,
     selection: &ProgramSelection,
 ) -> anyhow::Result<(Value, String)> {
-    let config = load_config(&cli.projects_dir)?;
-    let project_path = resolve_project_path(&cli.project, &config)?;
-    let Some(port) = bridge::discover_bridge_port(&project_path)? else {
+    let Some(port) = bridge::discover_bridge_port(project_path)? else {
         return Ok((
             json!({"saved": false, "state": "stopped", "project": project_path}),
             format!(
@@ -160,13 +166,11 @@ pub(super) fn program_save_result(
     // Recovery must remain available before upgrading a bridge's capabilities.
     // Never restart or replay an edit merely to retry a pending save.
     let mut client = BridgeClient::new(port).with_selection(selection.clone());
-    if let Some(program) = cli.target_program() {
+    if let Some(program) = program {
         super::require_program_protocol(&client.bridge_info()?)?;
         client = client.with_program(program);
     }
-    let mut result = client.program_save().map_err(|error| {
-        super::recovery::job_result(error, &project_path, cli.projects_dir.as_deref())
-    })?;
+    let mut result = client.program_save()?;
     result["project"] = json!(project_path);
     let message = if result["saved"] == true {
         "Saved."

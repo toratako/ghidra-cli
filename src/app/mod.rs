@@ -22,7 +22,7 @@ use output::describe_query_error;
 pub(crate) use output::Output;
 use project::load_config;
 use result::{CommandResult, ResultShape};
-use workflow::BridgeExecution;
+use workflow::{BridgeExecution, ProgramScope};
 
 /// Run a command, starting the bridge if needed.
 pub(super) fn run_command(cli: Cli, output: Output) -> anyhow::Result<()> {
@@ -144,12 +144,7 @@ fn plan_query(
 
 fn validate_target_scope(cli: &Cli) -> anyhow::Result<()> {
     anyhow::ensure!(
-        !matches!(
-            cli.command,
-            Commands::Type(cli::TypeCommands::Archive(
-                cli::TypeArchiveCommands::Inspect(_)
-            ))
-        ) || cli.program.is_none(),
+        !matches!(ProgramScope::of(&cli.command), ProgramScope::File) || cli.program.is_none(),
         "`type archive inspect` reads a file and does not accept --program"
     );
     Ok(())

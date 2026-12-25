@@ -10,11 +10,7 @@ pub(super) fn job_result(
     projects_dir: Option<&Path>,
 ) -> anyhow::Error {
     // The batch report owns its per-line recovery and nesting information.
-    if error.downcast_ref::<BatchFailure>().is_some()
-        || error
-            .downcast_ref::<BridgeCommandError>()
-            .is_some_and(|report| report.detail["recovery"]["action"] == "retrieve_result")
-    {
+    if error.downcast_ref::<BatchFailure>().is_some() {
         return error;
     }
     let Some(job) = error.downcast_ref::<BridgeJob>() else {

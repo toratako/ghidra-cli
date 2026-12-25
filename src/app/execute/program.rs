@@ -7,8 +7,8 @@ use serde_json::Value;
 
 pub(super) fn execute(client: &BridgeClient, cmd: &ProgramCommands) -> anyhow::Result<Value> {
     match cmd {
-        ProgramCommands::Import(_) => {
-            unreachable!("program import is dispatched before bridge execution")
+        ProgramCommands::Import(_) | ProgramCommands::Save(_) => {
+            unreachable!("import and save run their own workflows before bridge execution")
         }
         ProgramCommands::List(_) => client.list_programs(),
         ProgramCommands::Open(args) => client.open_program(&args.name),
@@ -42,8 +42,5 @@ pub(super) fn execute(client: &BridgeClient, cmd: &ProgramCommands) -> anyhow::R
             })?;
             client.program_export(&args.format, Some(output))
         }
-        // Top-level save handles a stopped bridge without auto-start;
-        // inside a batch, the bridge is already available.
-        ProgramCommands::Save(_) => client.program_save(),
     }
 }
