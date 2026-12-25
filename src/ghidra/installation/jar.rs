@@ -61,22 +61,28 @@ fn read_entry(archive: &mut ZipArchive<File>, name: &str) -> std::result::Result
     Ok(text)
 }
 
+#[derive(PartialEq)]
+enum Section {
+    Main,
+    /// A blank line ended the previous section; `Name` must come first.
+    Unnamed,
+    Named,
+}
+
 fn main_class(mut manifest: &str) -> std::result::Result<Option<String>, &'static str> {
     // Java parses every manifest section before launching the main class.
     // Only main-section attributes supply Main-Class; later sections start
     // with Name. A leading space continues the preceding attribute.
     let mut attribute = String::new();
     let mut main_class = None;
-    let mut main_section = true;
-    let mut section_started = false;
+    let mut section = Section::Main;
     while let Some(end) = manifest.find(['\r', '\n']) {
         let line = &manifest[..end];
         let remaining = &manifest[end..];
         manifest = remaining.strip_prefix("\r\n").unwrap_or(&remaining[1..]);
         if line.is_empty() {
             attribute.clear();
-            main_section = false;
-            section_started = false;
+            section = Section::Unnamed;
             continue;
         }
         if let Some(continuation) = line.strip_prefix(' ') {
@@ -88,7 +94,7 @@ fn main_class(mut manifest: &str) -> std::result::Result<Option<String>, &'stati
             // Header syntax is checked even when a following continuation
             // never completes; name validity is checked when committed below.
             let (name, _) = manifest_attribute(line)?;
-            if !main_section && !section_started && !name.eq_ignore_ascii_case("Name") {
+            if section == Section::Unnamed && !name.eq_ignore_ascii_case("Name") {
                 return Err("manifest section must begin with Name");
             }
             attribute = line.into();
@@ -107,11 +113,14 @@ fn main_class(mut manifest: &str) -> std::result::Result<Option<String>, &'stati
         {
             return Err("invalid manifest attribute name");
         }
-        // Duplicate names retain their final complete value.
-        if main_section && name.eq_ignore_ascii_case("Main-Class") {
-            main_class = Some(value.to_owned());
+        match section {
+            // Duplicate names retain their final complete value.
+            Section::Main if name.eq_ignore_ascii_case("Main-Class") => {
+                main_class = Some(value.to_owned());
+            }
+            Section::Unnamed => section = Section::Named,
+            Section::Main | Section::Named => {}
         }
-        section_started = true;
         attribute.clear();
     }
     Ok(main_class)
