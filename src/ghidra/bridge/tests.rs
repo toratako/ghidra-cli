@@ -570,11 +570,22 @@ fn a_concurrent_start_outwaits_a_launch_using_its_whole_budget() {
 fn an_unrepresentable_launch_budget_waits_without_a_deadline() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("unbounded-start");
-    assert!(acquire_start_lock(
+    let started = std::time::Instant::now();
+    let elapsed = Cell::new(Duration::ZERO);
+    let mut holder = Some(acquire_startup_lock(&project).unwrap());
+    let waited = acquire_start_lock(
         &project,
         Duration::MAX,
-        std::time::Instant::now,
-        |_| panic!("the lock is free"),
-    )
-    .is_ok());
+        || started + elapsed.get(),
+        |_| {
+            elapsed.set(elapsed.get() + Duration::from_secs(24 * 60 * 60));
+            if elapsed.get() >= Duration::from_secs(365 * 24 * 60 * 60) {
+                holder = None;
+                // A child that another test is spawning can share the lock
+                // until it execs, which takes real time.
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        },
+    );
+    assert!(waited.is_ok(), "gave up without a deadline");
 }
