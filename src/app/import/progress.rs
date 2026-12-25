@@ -1,25 +1,91 @@
 //! Import checkpoints and failure recovery after durable side effects.
 
 use crate::error::Facts;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::path::Path;
+
+/// How far the program is known to have been imported.
+enum Import {
+    NotStarted,
+    /// Sent to Ghidra, which may or may not have saved it.
+    Submitted,
+    Saved {
+        program: String,
+        receipt: Value,
+    },
+}
+
+#[derive(Clone, Copy)]
+enum Analysis {
+    /// `--no-analyze`, which no later step overrides.
+    Skipped,
+    NotStarted,
+    Unknown,
+    Completed,
+}
+
+impl Import {
+    fn status(&self) -> &'static str {
+        match self {
+            Self::NotStarted => "not_started",
+            Self::Submitted => "unknown",
+            Self::Saved { .. } => "saved",
+        }
+    }
+}
+
+impl Analysis {
+    fn status(self) -> &'static str {
+        match self {
+            Self::Skipped => "skipped",
+            Self::NotStarted => "not_started",
+            Self::Unknown => "unknown",
+            Self::Completed => "completed",
+        }
+    }
+}
 
 pub(super) struct ImportProgress {
     pub(super) stage: &'static str,
-    pub(super) imported: &'static str,
-    pub(super) analysis: &'static str,
-    pub(super) program: Option<String>,
-    pub(super) receipt: Option<serde_json::Value>,
+    import: Import,
+    analysis: Analysis,
 }
 
 impl ImportProgress {
     pub(super) fn new(no_analyze: bool) -> Self {
         Self {
             stage: "import.validate",
-            imported: "not_started",
-            analysis: if no_analyze { "skipped" } else { "not_started" },
-            program: None,
-            receipt: None,
+            import: Import::NotStarted,
+            analysis: if no_analyze {
+                Analysis::Skipped
+            } else {
+                Analysis::NotStarted
+            },
+        }
+    }
+
+    pub(super) fn submitted(&mut self) {
+        self.import = Import::Submitted;
+    }
+
+    pub(super) fn saved(&mut self, program: &str, receipt: &Value) {
+        self.import = Import::Saved {
+            program: program.to_owned(),
+            receipt: receipt.clone(),
+        };
+    }
+
+    pub(super) fn analysis_started(&mut self) {
+        self.analyze(Analysis::Unknown);
+    }
+
+    pub(super) fn analysis_completed(&mut self) {
+        self.analyze(Analysis::Completed);
+    }
+
+    fn analyze(&mut self, next: Analysis) {
+        if !matches!(self.analysis, Analysis::Skipped) {
+            self.analysis = next;
         }
     }
 
@@ -28,26 +94,25 @@ impl ImportProgress {
         let fields = detail.as_object_mut().unwrap();
         fields.entry("stage").or_insert(json!(self.stage));
         fields.insert("workflow_stage".into(), json!(self.stage));
+        // The bridge or launcher may know more than this workflow observed.
         fields
             .entry("import_status")
-            .or_insert(json!(self.imported));
+            .or_insert(json!(self.import.status()));
         fields
             .entry("analysis_status")
-            .or_insert(json!(self.analysis));
+            .or_insert(json!(self.analysis.status()));
         fields.insert("project".into(), json!(project));
-        if let Some(diagnostics) = self
-            .receipt
-            .as_ref()
-            .and_then(|receipt| receipt.get("loader_diagnostics"))
-        {
-            fields
-                .entry("loader_diagnostics")
-                .or_insert(diagnostics.clone());
-        }
-        if let Some(program) = &self.program {
+        let mut saved_program = None;
+        if let Import::Saved { program, receipt } = &self.import {
+            if let Some(diagnostics) = receipt.get("loader_diagnostics") {
+                fields
+                    .entry("loader_diagnostics")
+                    .or_insert(diagnostics.clone());
+            }
             // Selecting the imported program can fail while saving the previous
             // selection. Recovery must retain that actual save target.
             fields.entry("program").or_insert(json!(program));
+            saved_program = Some(receipt["program_path"].as_str().unwrap_or(program));
         }
         if fields
             .get("import_status")
@@ -55,12 +120,8 @@ impl ImportProgress {
         {
             // `program` belongs to the failed request and can identify the
             // previous selection. Retain the imported file independently.
-            let imported_program = self
-                .receipt
-                .as_ref()
-                .and_then(|receipt| receipt["program_path"].as_str())
-                .or(self.program.as_deref())
-                .or_else(|| fields.get("program").and_then(serde_json::Value::as_str))
+            let imported_program = saved_program
+                .or_else(|| fields.get("program").and_then(Value::as_str))
                 .map(str::to_owned);
             if let Some(program) = imported_program {
                 fields.insert("imported_program".into(), json!(program));
@@ -86,49 +147,33 @@ impl ImportProgress {
                 // inspect and cannot make those completed stages unknown.
                 let unknown_job = facts.outcome_unknown
                     && !(self.stage == "bridge.start"
-                        && matches!(self.analysis, "completed" | "skipped")
+                        && matches!(self.analysis, Analysis::Completed | Analysis::Skipped)
                         && error
                             .downcast_ref::<crate::ipc::protocol::BridgeJob>()
                             .is_none());
-                let command = if unknown_job {
-                    vec![
-                        "ghidra-cli".to_owned(),
-                        "job".into(),
-                        "list".into(),
-                        "--project".into(),
-                        project.to_string_lossy().into_owned(),
-                    ]
+                let (verb, target) = if unknown_job {
+                    (["job", "list"], None)
                 } else if facts.save_failed {
-                    vec![
-                        "ghidra-cli".into(),
-                        "program".into(),
-                        "save".into(),
-                        "--project".into(),
-                        project.to_string_lossy().into_owned(),
-                        "--program".into(),
-                        program.into(),
-                    ]
+                    (["program", "save"], Some(program))
                 } else {
                     // The failed selection can still identify the previous
                     // program after saving it. Resume the import workflow on
                     // its saved file, rather than that previous selection.
-                    let program = detail["imported_program"].as_str().unwrap_or(program);
-                    let mut command = vec!["ghidra-cli".to_owned()];
-                    if detail["analysis_status"] == "completed"
-                        || detail["analysis_status"] == "skipped"
-                    {
-                        command.extend(["bridge".into(), "start".into()]);
+                    let finished = detail["analysis_status"] == "completed"
+                        || detail["analysis_status"] == "skipped";
+                    let verb = if finished {
+                        ["bridge", "start"]
                     } else {
-                        command.extend(["analysis".into(), "run".into()]);
-                    }
-                    command.extend([
-                        "--project".into(),
-                        project.to_string_lossy().into_owned(),
-                        "--program".into(),
-                        program.into(),
-                    ]);
-                    command
+                        ["analysis", "run"]
+                    };
+                    let imported = detail["imported_program"].as_str().unwrap_or(program);
+                    (verb, Some(imported))
                 };
+                let project = project.to_string_lossy();
+                let mut command = vec!["ghidra-cli", verb[0], verb[1], "--project", &project];
+                if let Some(program) = target {
+                    command.extend(["--program", program]);
+                }
                 message.push_str(&format!(
                     ". Do not re-import. After resolving the cause, recovery arguments: {}",
                     json!(command)
@@ -145,17 +190,29 @@ mod tests {
     use super::*;
     use crate::ipc::protocol::{BridgeCommandError, BridgeTimeoutError};
 
+    fn imported(stage: &'static str, program: &str, receipt: Value) -> ImportProgress {
+        let mut progress = ImportProgress::new(false);
+        progress.stage = stage;
+        progress.saved(program, &receipt);
+        progress
+    }
+
+    fn analyzing(program: &str, receipt: Value) -> ImportProgress {
+        let mut progress = imported("import.analysis", program, receipt);
+        progress.analysis_started();
+        progress
+    }
+
     #[test]
     fn saved_checkpoint_keeps_underlying_path_and_recovery_selection() {
         let project = Path::new("projects/with spaces");
         let path = Path::new("data/bridge state");
-        let progress = ImportProgress {
-            stage: "bridge.start",
-            imported: "saved",
-            analysis: "completed",
-            program: Some("saved-name".into()),
-            receipt: Some(json!({"loader_diagnostics": {"text": "loader evidence"}})),
-        };
+        let mut progress = imported(
+            "bridge.start",
+            "saved-name",
+            json!({"loader_diagnostics": {"text": "loader evidence"}}),
+        );
+        progress.analysis_completed();
         let error = progress.failure(
             crate::error::path_io(
                 "bridge.state_directory",
@@ -189,13 +246,10 @@ mod tests {
 
     #[test]
     fn analysis_timeout_or_save_failure_never_recommends_replaying_analysis() {
-        let progress = ImportProgress {
-            stage: "import.analysis",
-            imported: "saved",
-            analysis: "unknown",
-            program: Some("saved-name".into()),
-            receipt: Some(json!({"loader_diagnostics": {"text": "loader evidence"}})),
-        };
+        let progress = analyzing(
+            "saved-name",
+            json!({"loader_diagnostics": {"text": "loader evidence"}}),
+        );
         let timeout = progress.failure(
             BridgeTimeoutError {
                 command: "analysis_run".into(),
@@ -233,13 +287,7 @@ mod tests {
 
     #[test]
     fn lost_analysis_response_never_recommends_replaying_analysis() {
-        let progress = ImportProgress {
-            stage: "import.analysis",
-            imported: "saved",
-            analysis: "unknown",
-            program: Some("saved-name".into()),
-            receipt: None,
-        };
+        let progress = analyzing("saved-name", json!({}));
         let error = progress.failure(
             crate::ipc::protocol::BridgeOutcomeUnknownError {
                 command: "analysis_run".into(),
@@ -260,13 +308,7 @@ mod tests {
 
     #[test]
     fn unconfirmed_analysis_rollback_keeps_the_bridge_running_without_a_retry_command() {
-        let progress = ImportProgress {
-            stage: "import.analysis",
-            imported: "saved",
-            analysis: "unknown",
-            program: Some("saved-name".into()),
-            receipt: None,
-        };
+        let progress = analyzing("saved-name", json!({}));
         let error = progress.failure(
             BridgeCommandError {
                 message: "Rollback failed".into(),
@@ -286,16 +328,13 @@ mod tests {
 
     #[test]
     fn import_selection_save_failure_recovers_the_previous_program() {
-        let progress = ImportProgress {
-            stage: "import.analysis",
-            imported: "saved",
-            analysis: "unknown",
-            program: Some("new-import".into()),
-            receipt: Some(json!({
+        let progress = analyzing(
+            "new-import",
+            json!({
                 "program_path": "/new-import",
                 "loader_diagnostics": {"text": "loader evidence"},
-            })),
-        };
+            }),
+        );
         let error = progress.failure(
             crate::ipc::protocol::BridgeCommandError {
                 message: "Save failed while switching programs".into(),
@@ -324,13 +363,10 @@ mod tests {
 
     #[test]
     fn failed_launcher_retains_the_imported_program_from_its_saved_checkpoint() {
-        let progress = ImportProgress {
-            stage: "import.headless",
-            imported: "unknown",
-            analysis: "unknown",
-            program: None,
-            receipt: None,
-        };
+        let mut progress = ImportProgress::new(false);
+        progress.stage = "import.headless";
+        progress.submitted();
+        progress.analysis_started();
         let error = progress.failure(
             BridgeCommandError {
                 message: "Launcher cleanup failed after saving".into(),
@@ -353,7 +389,7 @@ mod tests {
         use std::io::{BufRead, BufReader};
         use std::net::TcpListener;
 
-        for analysis in ["completed", "skipped"] {
+        for no_analyze in [false, true] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let port = listener.local_addr().unwrap().port();
             let worker = std::thread::spawn(move || {
@@ -366,13 +402,11 @@ mod tests {
             });
             let error = crate::app::connect_program_bridge(port).err().unwrap();
             worker.join().unwrap();
-            let progress = ImportProgress {
-                stage: "bridge.start",
-                imported: "saved",
-                analysis,
-                program: Some("saved-name".into()),
-                receipt: Some(json!({"program_path": "/saved-name"})),
-            };
+            let mut progress = ImportProgress::new(no_analyze);
+            progress.stage = "bridge.start";
+            progress.saved("saved-name", &json!({"program_path": "/saved-name"}));
+            progress.analysis_completed();
+            let analysis = if no_analyze { "skipped" } else { "completed" };
             let error = progress.failure(error, Path::new("project"));
             let detail = crate::error::diagnostic_detail(&error);
             assert_eq!(detail["import_status"], "saved");
@@ -407,13 +441,9 @@ mod tests {
             "program.info",
             "import.analysis",
         ] {
-            let progress = ImportProgress {
-                stage,
-                imported: "saved",
-                analysis: "skipped",
-                program: Some("saved-name".into()),
-                receipt: Some(json!({"loader_diagnostics": diagnostics})),
-            };
+            let mut progress = ImportProgress::new(true);
+            progress.stage = stage;
+            progress.saved("saved-name", &json!({"loader_diagnostics": diagnostics}));
             let error = progress.failure(
                 BridgeCommandError {
                     message: "later stage failed".into(),

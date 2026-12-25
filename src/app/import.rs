@@ -15,6 +15,15 @@ use crate::ipc::client::ProgramSelection;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
+/// Decided once, before any side effect.
+#[derive(Clone, Copy)]
+enum Route {
+    /// `analyzeHeadless` imports and analyzes, then a bridge opens the result.
+    Headless { stop_running: bool },
+    /// A bridge imports over TCP, started first unless one is running.
+    Bridge { running: Option<u16> },
+}
+
 pub(super) fn run_import(
     cli: &Cli,
     args: &ImportArgs,
@@ -57,93 +66,92 @@ fn run_import_steps(
     })?;
     let (options, explicit_loader) = build_oneshot_import_options(args)?;
     let running = bridge::is_bridge_running(project_path);
-    let one_shot =
-        explicit_loader || (running.is_none() && !project_has_program_data(project_path));
-    let (client, name) = if one_shot {
-        if running.is_some() {
-            progress.stage = "bridge.stop";
-            bridge::stop_bridge(project_path)?;
+    let route = if explicit_loader || (running.is_none() && !project_has_program_data(project_path))
+    {
+        Route::Headless {
+            stop_running: running.is_some(),
         }
-        output.progress("Importing and saving program...");
-        progress.stage = "import.headless";
-        progress.imported = "unknown";
-        progress.analysis = if args.no_analyze {
-            "skipped"
-        } else {
-            "unknown"
-        };
-        let receipt: bridge::OneShotImportReceipt = bridge::import_oneshot(
-            project_path,
-            &binary_path,
-            installation,
-            &options,
-            cli.java_home.as_deref(),
-        )?;
-        let name = receipt.program.clone();
-        progress.receipt = Some(serde_json::to_value(receipt)?);
-        progress.imported = "saved";
-        progress.analysis = if args.no_analyze {
-            "skipped"
-        } else {
-            "completed"
-        };
-        progress.program = Some(name.clone());
-        progress.stage = "bridge.start";
-        output.progress("Import saved. Starting Ghidra bridge...");
-        let port = bridge::start_bridge(
-            project_path,
-            installation,
-            BridgeStartMode::Process {
-                program_name: name.clone(),
-            },
-            cli.java_home.as_deref(),
-        )?;
-        (
-            super::connect_program_bridge(port)?.with_selection(selection.clone()),
-            name,
-        )
     } else {
-        progress.stage = "bridge.start";
-        let client = if let Some(port) = running {
-            super::connect_program_bridge(port)?
-        } else {
-            super::connect_program_bridge(bridge::start_bridge(
+        Route::Bridge { running }
+    };
+    let (client, name, receipt) = match route {
+        Route::Headless { stop_running } => {
+            if stop_running {
+                progress.stage = "bridge.stop";
+                bridge::stop_bridge(project_path)?;
+            }
+            output.progress("Importing and saving program...");
+            progress.stage = "import.headless";
+            progress.submitted();
+            progress.analysis_started();
+            let receipt: bridge::OneShotImportReceipt = bridge::import_oneshot(
+                project_path,
+                &binary_path,
+                installation,
+                &options,
+                cli.java_home.as_deref(),
+            )?;
+            let name = receipt.program.clone();
+            let receipt = serde_json::to_value(receipt)?;
+            progress.saved(&name, &receipt);
+            progress.analysis_completed();
+            progress.stage = "bridge.start";
+            output.progress("Import saved. Starting Ghidra bridge...");
+            let port = bridge::start_bridge(
                 project_path,
                 installation,
-                BridgeStartMode::Project,
+                BridgeStartMode::Process {
+                    program_name: name.clone(),
+                },
                 cli.java_home.as_deref(),
-            )?)?
+            )?;
+            let client = super::connect_program_bridge(port)?.with_selection(selection.clone());
+            (client, name, receipt)
         }
-        .with_selection(selection.clone());
-        progress.stage = "import.load";
-        progress.imported = "unknown";
-        let result = client.import_binary(binary_path_text, options.program.as_deref())?;
-        let name = result["program"]
-            .as_str()
-            .ok_or_else(|| anyhow::anyhow!("Import did not return its saved program name"))?
-            .to_owned();
-        progress.imported = "saved";
-        progress.program = Some(name.clone());
-        progress.receipt = Some(result);
-        (client, name)
+        Route::Bridge { running } => {
+            progress.stage = "bridge.start";
+            let client = if let Some(port) = running {
+                super::connect_program_bridge(port)?
+            } else {
+                super::connect_program_bridge(bridge::start_bridge(
+                    project_path,
+                    installation,
+                    BridgeStartMode::Project,
+                    cli.java_home.as_deref(),
+                )?)?
+            }
+            .with_selection(selection.clone());
+            progress.stage = "import.load";
+            progress.submitted();
+            let receipt = client.import_binary(binary_path_text, options.program.as_deref())?;
+            let name = receipt["program"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("Import did not return its saved program name"))?
+                .to_owned();
+            progress.saved(&name, &receipt);
+            (client, name, receipt)
+        }
     };
-    let analyze = if args.no_analyze {
-        progress.stage = "program.open";
-        client.open_program(&name)?;
-        progress.analysis = "skipped";
-        json!(null)
-    } else if !one_shot {
-        progress.stage = "import.analysis";
-        progress.analysis = "unknown";
-        let result = client.with_program(&name).analysis_run(None, None, false)?;
-        progress.analysis = "completed";
-        result
-    } else {
-        progress.stage = "program.info";
-        let info = client.with_program(&name).program_info()?;
-        json!({"status": "success", "program": name, "function_count": info.get("function_count"), "durable": true})
+    let analyze = match route {
+        _ if args.no_analyze => {
+            progress.stage = "program.open";
+            client.open_program(&name)?;
+            json!(null)
+        }
+        Route::Bridge { .. } => {
+            progress.stage = "import.analysis";
+            progress.analysis_started();
+            let result = client.with_program(&name).analysis_run(None, None, false)?;
+            progress.analysis_completed();
+            result
+        }
+        Route::Headless { .. } => {
+            progress.stage = "program.info";
+            let info = client.with_program(&name).program_info()?;
+            json!({"status": "success", "program": name, "function_count": info.get("function_count"), "durable": true})
+        }
     };
     Ok(
-        json!({"command": "program import", "program": name, "status": "success", "data": {"import": progress.receipt, "analyze": analyze}}),
+        json!({"command": "program import", "program": name, "status": "success", "data": {"import": receipt, "analyze": analyze}}),
     )
 }
