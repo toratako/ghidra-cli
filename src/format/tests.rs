@@ -4,11 +4,6 @@ use serde_json::json;
 #[test]
 fn ndjson_uses_its_canonical_name_and_keeps_one_row_per_line() {
     let format = "ndjson".parse::<OutputFormat>().unwrap();
-    assert_eq!(serde_json::to_string(&format).unwrap(), "\"ndjson\"");
-    assert_eq!(
-        serde_json::from_str::<OutputFormat>("\"ndjson\"").unwrap(),
-        format
-    );
     let rows = [
         json!({"value": "first\nsecond"}),
         json!({"value": "日本語"}),

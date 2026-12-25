@@ -1,7 +1,6 @@
 use clap::Subcommand;
-use serde::{Deserialize, Serialize};
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum ConfigCommands {
     /// List all configuration
     List,

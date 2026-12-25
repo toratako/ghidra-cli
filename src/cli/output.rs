@@ -1,9 +1,8 @@
 use crate::error::{GhidraError, Result};
 use clap::ValueEnum;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum OutputFormat {
     Full,
     Compact,
@@ -11,7 +10,6 @@ pub enum OutputFormat {
     Json,
     JsonCompact,
     #[value(name = "ndjson", help = "One JSON value per line")]
-    #[serde(rename = "ndjson")]
     JsonStream,
     Csv,
     Tsv,

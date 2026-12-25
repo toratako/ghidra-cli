@@ -1,8 +1,8 @@
 use super::options::{ObjectOptions, QueryOptions};
 use clap::{Args, Subcommand};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum FunctionCommands {
     /// Function tag definitions and their attachments
     #[command(subcommand)]
@@ -49,7 +49,7 @@ pub enum FunctionCommands {
     SetNoReturn(SetNoReturnArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FunctionRenameArgs {
     /// Exact function name or explicit 0x-prefixed address
     pub old_name: String,
@@ -63,7 +63,7 @@ pub struct FunctionRenameArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct SetNoReturnArgs {
     /// Exact function name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -77,7 +77,7 @@ pub struct SetNoReturnArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FunctionListArgs {
     /// Only functions carrying this tag (repeatable; multiple tags = AND)
     #[arg(long = "tag", value_name = "NAME")]
@@ -89,7 +89,7 @@ pub struct FunctionListArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FunctionGetArgs {
     /// Exact function name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -104,7 +104,7 @@ pub struct FunctionGetArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FunctionDisasmArgs {
     /// Exact function name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -113,7 +113,7 @@ pub struct FunctionDisasmArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FunctionDeleteArgs {
     /// Exact function name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -135,7 +135,7 @@ pub struct FunctionDeleteArgs {
     pub format: Option<super::OutputFormat>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct CreateFunctionArgs {
     /// Explicit 0x-prefixed address or exact symbol name for the new entry point
     pub address: String,
@@ -146,7 +146,7 @@ pub struct CreateFunctionArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct SetSignatureArgs {
     /// Exact function name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -162,7 +162,7 @@ pub struct SetSignatureArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct SetReturnTypeArgs {
     /// Exact function name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -176,7 +176,7 @@ pub struct SetReturnTypeArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct SetCallingConventionArgs {
     /// Exact function name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -190,7 +190,7 @@ pub struct SetCallingConventionArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 #[command(group(clap::ArgGroup::new("stack_purge").required(true).args(["bytes", "unknown"])))]
 pub struct SetStackPurgeArgs {
     /// Exact function name or explicit 0x-prefixed address
@@ -208,7 +208,7 @@ pub struct SetStackPurgeArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct SetBodyArgs {
     /// Exact function name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -221,7 +221,7 @@ pub struct SetBodyArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct SetThunkArgs {
     /// Function to change: exact name or explicit 0x-prefixed address
     #[arg(value_name = "FUNCTION")]
@@ -233,7 +233,7 @@ pub struct SetThunkArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ClearThunkArgs {
     /// Function to change: exact name or explicit 0x-prefixed address
     #[arg(value_name = "FUNCTION")]
@@ -242,7 +242,7 @@ pub struct ClearThunkArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum CallSignatureCommands {
     /// Read a saved prototype override, including one outside the current body
     Get(CallSignatureGetArgs),
@@ -268,7 +268,7 @@ impl CallSignatureCommands {
     }
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct CallSignatureGetArgs {
     /// Exact caller function name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -280,7 +280,7 @@ pub struct CallSignatureGetArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct CallSignatureSetArgs {
     /// Exact caller function name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -300,7 +300,7 @@ pub struct CallSignatureSetArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct SignatureTypeBindings {
     /// Bind a C type identifier to an exact absolute data type path; repeat for each binding
     #[arg(long = "bind-type", num_args = 2, value_names = ["NAME", "PATH"], action = clap::ArgAction::Append)]
@@ -315,11 +315,7 @@ pub struct SignatureTypeBinding<'a> {
 
 impl SignatureTypeBindings {
     pub fn validate(&self) -> Result<(), String> {
-        let (bindings, remainder) = self.bind_type.as_chunks::<2>();
-        if !remainder.is_empty() {
-            return Err("--bind-type requires NAME PATH pairs".into());
-        }
-        for [name, path] in bindings {
+        for [name, path] in self.bind_type.as_chunks::<2>().0 {
             let mut bytes = name.bytes();
             if !bytes
                 .next()
@@ -349,7 +345,7 @@ impl SignatureTypeBindings {
     }
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum FunctionVarCommands {
     /// List decompiler parameters and locals, including unsaved inferred variables
     List(FunctionVarListArgs),
@@ -361,7 +357,7 @@ pub enum FunctionVarCommands {
     InferStruct(FunctionVarInferStructArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FunctionVarListArgs {
     /// Exact function name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -370,7 +366,7 @@ pub struct FunctionVarListArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FunctionVarSelection {
     /// Exact function name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -383,7 +379,7 @@ pub struct FunctionVarSelection {
     pub where_expr: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FunctionVarGetArgs {
     #[command(flatten)]
     pub selection: FunctionVarSelection,
@@ -391,7 +387,7 @@ pub struct FunctionVarGetArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FunctionVarInferStructArgs {
     #[command(flatten)]
     pub selection: FunctionVarSelection,
@@ -405,7 +401,7 @@ pub struct FunctionVarInferStructArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 #[command(group(clap::ArgGroup::new("edit").required(true).multiple(true).args(["new_name", "type_name"])))]
 pub struct FunctionVarSetArgs {
     #[command(flatten)]
@@ -420,7 +416,7 @@ pub struct FunctionVarSetArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct DecompileArgs {
     /// Exact function name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -444,7 +440,7 @@ pub struct DecompileArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum TagCommands {
     /// List tag definitions in the program (or one function's tags with --function)
     List(TagListArgs),
@@ -464,7 +460,7 @@ pub enum TagCommands {
     Detach(TagDetachArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TagListArgs {
     /// Only tags attached to this exact function name or explicit 0x-prefixed address
     #[arg(long = "function", value_name = "TARGET")]
@@ -473,7 +469,7 @@ pub struct TagListArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TagGetArgs {
     /// Tag name (case-sensitive)
     pub name: String,
@@ -481,7 +477,7 @@ pub struct TagGetArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TagCreateArgs {
     /// Tag name (case-sensitive; commas and semicolons not allowed)
     pub name: String,
@@ -494,7 +490,7 @@ pub struct TagCreateArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TagDeleteArgs {
     /// Tag name
     pub name: String,
@@ -504,7 +500,7 @@ pub struct TagDeleteArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TagRenameArgs {
     /// Current tag name
     pub old_name: String,
@@ -516,7 +512,7 @@ pub struct TagRenameArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TagSetCommentArgs {
     /// Tag name
     pub name: String,
@@ -529,7 +525,7 @@ pub struct TagSetCommentArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TagAttachArgs {
     /// Exact function name or explicit 0x-prefixed address
     #[arg(long = "function", value_name = "TARGET")]
@@ -543,7 +539,7 @@ pub struct TagAttachArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TagDetachArgs {
     /// Exact function name or explicit 0x-prefixed address
     #[arg(long = "function", value_name = "TARGET")]

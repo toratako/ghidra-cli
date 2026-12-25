@@ -1,9 +1,8 @@
 use super::OutputFormat;
 use clap::Args;
-use serde::{Deserialize, Serialize};
 
 /// Target selection and output controls for a single result object.
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ObjectOptions {
     /// Target program
     #[arg(long)]
@@ -49,7 +48,7 @@ impl From<&ObjectOptions> for QueryOptions {
 }
 
 /// Common query options used across commands
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct QueryOptions {
     /// Target program
     #[arg(long)]

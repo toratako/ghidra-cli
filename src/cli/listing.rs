@@ -1,8 +1,8 @@
 use super::options::ObjectOptions;
 use clap::{Args, Subcommand, ValueEnum};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum ListingCommands {
     /// Define instructions by following code flow from a name or address.
     /// Returns a change receipt; use disassemble to read the instructions.
@@ -17,7 +17,7 @@ pub enum ListingCommands {
     Flow(ListingFlowCommands),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct DefineDataArgs {
     /// Explicit address, e.g. 0x404000 or overlay:0x1000
     pub address: String,
@@ -32,7 +32,7 @@ pub struct DefineDataArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct DefineCodeArgs {
     /// Exact symbol name or explicit 0x-prefixed start address
     #[arg(value_name = "TARGET")]
@@ -49,7 +49,7 @@ pub struct DefineCodeArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct UndefineArgs {
     /// Explicit 0x-prefixed start address; qualify overlay and segmented addresses
     /// with their space name (e.g. overlay:0x1000 or ram:0x1234:0x0)
@@ -67,7 +67,7 @@ pub struct UndefineArgs {
     pub project: Option<String>,
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum ListingFlowCommands {
     /// Read original and effective instruction flow and fallthrough
     Get(ListingFlowGetArgs),
@@ -95,7 +95,7 @@ impl ListingFlowCommands {
     }
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ListingFlowGetArgs {
     /// Explicit 0x-prefixed address of an instruction start
     pub address: String,
@@ -103,7 +103,7 @@ pub struct ListingFlowGetArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(ValueEnum, Clone, Copy, Serialize, Deserialize, Debug)]
+#[derive(ValueEnum, Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum FlowOverride {
     Branch,
@@ -113,7 +113,7 @@ pub enum FlowOverride {
     Return,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 #[command(group(clap::ArgGroup::new("flow_edit").required(true).multiple(true).args(["flow_override", "fallthrough", "no_fallthrough"])))]
 pub struct ListingFlowSetArgs {
     /// Explicit 0x-prefixed address of an instruction start
@@ -131,7 +131,7 @@ pub struct ListingFlowSetArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 #[command(group(clap::ArgGroup::new("flow_clear").required(true).multiple(true).args(["flow_override", "fallthrough"])))]
 pub struct ListingFlowClearArgs {
     /// Explicit 0x-prefixed address of an instruction start

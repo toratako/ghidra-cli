@@ -1,8 +1,7 @@
 use super::options::{ObjectOptions, QueryOptions};
 use clap::{Args, Subcommand};
-use serde::{Deserialize, Serialize};
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum StringsCommands {
     /// List defined strings
     List(QueryOptions),
@@ -10,7 +9,7 @@ pub enum StringsCommands {
     Refs(StringRefsArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct StringRefsArgs {
     /// Case-insensitive substring of the decoded string value
     #[arg(value_name = "PATTERN")]
@@ -19,7 +18,7 @@ pub struct StringRefsArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum XRefCommands {
     /// Get cross-references to address
     To(XRefArgs),
@@ -33,7 +32,7 @@ pub enum XRefCommands {
     SetPrimary(XRefEditArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct XRefCreateArgs {
     /// Explicit address of the instruction or data start
     pub from: String,
@@ -49,7 +48,7 @@ pub struct XRefCreateArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct XRefEditArgs {
     /// Explicit address of the instruction or data start
     pub from: String,
@@ -65,7 +64,7 @@ pub struct XRefEditArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct XRefArgs {
     /// Exact symbol name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -74,7 +73,7 @@ pub struct XRefArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct XRefFromArgs {
     /// Exact symbol name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -86,7 +85,7 @@ pub struct XRefFromArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum FindCommands {
     /// Find indirect-call candidates by a function's slots in an explicit vtable
     VirtualCallers(FindVirtualCallersArgs),
@@ -106,7 +105,7 @@ pub enum FindCommands {
     Constant(FindConstantArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FindVirtualCallersArgs {
     /// Callee: exact function name or explicit 0x-prefixed address
     #[arg(value_name = "FUNCTION", value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -128,10 +127,8 @@ pub struct FindVirtualCallersArgs {
 }
 
 impl FindVirtualCallersArgs {
+    /// Clap rejects an empty name but not a blank one.
     pub fn validate(&self) -> Result<(), String> {
-        if !(1..=65_536).contains(&self.entries) {
-            return Err("--entries must be an integer from 1 to 65536".into());
-        }
         for (name, value) in [
             ("FUNCTION", Some(&self.function)),
             ("--vtable", Some(&self.vtable)),
@@ -145,7 +142,7 @@ impl FindVirtualCallersArgs {
     }
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FindAddressTablesArgs {
     /// Inclusive bound on candidate starts: exact symbol name or explicit address
     #[arg(long)]
@@ -163,7 +160,7 @@ pub struct FindAddressTablesArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FindFunctionCandidatesArgs {
     /// Inclusive bound on candidate starts: exact symbol name or explicit address
     #[arg(long)]
@@ -175,14 +172,14 @@ pub struct FindFunctionCandidatesArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FindStringArgs {
     pub pattern: String,
     #[command(flatten)]
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FindTextArgs {
     /// Non-empty literal text (case-sensitive; no regular expressions)
     #[arg(value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -194,20 +191,19 @@ pub struct FindTextArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FindBytesArgs {
     /// Hex bytes (e.g. "48 8b 05"), or a Java byte pattern with --regex
     #[arg(value_name = "PATTERN")]
     pub hex: String,
     /// Use Ghidra's native byte regex search (case-sensitive; . matches any byte)
     #[arg(long)]
-    #[serde(default)]
     pub regex: bool,
     #[command(flatten)]
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FindInstructionArgs {
     /// Literal substring of Ghidra's instruction text (case-insensitive by default)
     #[arg(value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -225,7 +221,7 @@ pub struct FindInstructionArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct FindConstantArgs {
     /// Exact integer in decimal or 0x-prefixed hex; negative values compare signed
     #[arg(value_name = "VALUE", allow_hyphen_values = true, required_unless_present = "min", conflicts_with_all = ["min", "max"], value_parser = parse_constant_value)]
@@ -270,9 +266,6 @@ impl FindConstantArgs {
             }
             _ => return Err("Provide VALUE or both --min and --max".into()),
         }
-        if self.bits.is_some_and(|bits| !(1..=64).contains(&bits)) {
-            return Err("--bits must be an integer from 1 to 64".into());
-        }
         Ok(())
     }
 }
@@ -285,7 +278,7 @@ fn constant_number(value: &str) -> Result<i128, String> {
     super::numeric::ranged::<i128>(value, i64::MIN as i128, u64::MAX as i128)
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum GraphCommands {
     /// Inspect instruction control flow within one function
     Cfg(GraphCfgArgs),
@@ -297,7 +290,7 @@ pub enum GraphCommands {
     Callees(GraphFunctionArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct GraphCfgArgs {
     /// Exact function name or explicit 0x-prefixed address
     pub function: String,
@@ -313,7 +306,7 @@ pub struct GraphCfgArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct GraphFunctionArgs {
     /// Exact name or explicit 0x-prefixed address (callees requires a function body)
     #[arg(value_name = "TARGET")]

@@ -1,5 +1,4 @@
 use clap::{ArgAction, Parser, Subcommand};
-use serde::{Deserialize, Serialize};
 
 mod analysis;
 mod annotations;
@@ -95,7 +94,7 @@ impl Cli {
     }
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum Commands {
     /// Project management commands
     Project(ProjectArgs),

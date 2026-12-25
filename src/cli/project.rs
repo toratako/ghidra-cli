@@ -1,13 +1,12 @@
 use clap::{Args, Subcommand};
-use serde::{Deserialize, Serialize};
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ProjectArgs {
     #[command(subcommand)]
     pub command: ProjectCommands,
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum ProjectCommands {
     /// List all projects
     List,
@@ -32,7 +31,7 @@ pub enum ProjectCommands {
     Info { name: Option<String> },
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum ProgramCommands {
     /// List all programs in the project
     List(ProgramListArgs),
@@ -84,7 +83,7 @@ impl ProgramCommands {
     }
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum ProgramContextCommands {
     /// List processor context registers and their bit widths
     List(super::QueryOptions),
@@ -96,7 +95,7 @@ pub enum ProgramContextCommands {
     Clear(ProgramContextClearArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ProgramContextGetArgs {
     /// Processor context register name from program context list
     pub register: String,
@@ -110,7 +109,7 @@ pub struct ProgramContextGetArgs {
     pub options: super::QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ProgramContextSetArgs {
     /// Processor context register name from program context list
     pub register: String,
@@ -127,7 +126,7 @@ pub struct ProgramContextSetArgs {
     pub options: super::ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ProgramContextClearArgs {
     /// Processor context register name from program context list
     pub register: String,
@@ -141,7 +140,7 @@ pub struct ProgramContextClearArgs {
     pub options: super::ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ProgramRebaseArgs {
     /// Program name (default: selected program)
     #[arg(value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -153,7 +152,7 @@ pub struct ProgramRebaseArgs {
     pub options: super::ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ProgramTargetArgs {
     /// Program name (overrides --program)
     #[arg(value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -164,13 +163,13 @@ pub struct ProgramTargetArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ProgramListArgs {
     #[arg(long)]
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ProgramNameArgs {
     /// Program name (overrides --program)
     #[arg(value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -179,7 +178,7 @@ pub struct ProgramNameArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ProgramObjectArgs {
     /// Program name (default: selected program)
     #[arg(value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -188,7 +187,7 @@ pub struct ProgramObjectArgs {
     pub options: super::ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ProgramQueryArgs {
     /// Program name (default: selected program)
     #[arg(value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -197,7 +196,7 @@ pub struct ProgramQueryArgs {
     pub options: super::QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ExportArgs {
     /// Program name (overrides --program)
     #[arg(value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -214,7 +213,7 @@ pub struct ExportArgs {
     pub output: String,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ImportArgs {
     pub binary: String,
     /// Save the imported program under this name (default: input file name).

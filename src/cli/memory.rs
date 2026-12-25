@@ -1,8 +1,8 @@
 use super::{numeric, ObjectOptions, QueryOptions};
 use clap::{Args, Subcommand, ValueEnum};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum MemoryCommands {
     /// List direct file mapping intervals, optionally matching an original-file offset
     FileMappings(MemoryFileMappingsArgs),
@@ -19,7 +19,7 @@ pub enum MemoryCommands {
     Write(MemWriteArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct MemoryFileMappingsArgs {
     /// Original-file byte offset in decimal or 0x notation; omit to list intervals
     #[arg(long, value_name = "OFFSET", value_parser = parse_file_offset)]
@@ -31,7 +31,7 @@ pub struct MemoryFileMappingsArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum MemoryBlockCommands {
     /// List memory layout as blocks
     List(QueryOptions),
@@ -57,7 +57,7 @@ impl MemoryBlockCommands {
     }
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 #[command(group(clap::ArgGroup::new("initialization").required(true).args(["uninitialized", "fill"])))]
 pub struct MemoryBlockCreateArgs {
     /// Block display name
@@ -87,7 +87,7 @@ pub struct MemoryBlockCreateArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 #[command(group(clap::ArgGroup::new("edit").required(true).multiple(true).args(["name", "permissions", "volatile"])))]
 pub struct MemoryBlockSetArgs {
     /// Exact block start as an explicit address, including its space when needed
@@ -105,7 +105,7 @@ pub struct MemoryBlockSetArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct MemoryBlockMoveArgs {
     /// Exact block start as an explicit address, including its space when needed
     pub block_start: String,
@@ -115,7 +115,7 @@ pub struct MemoryBlockMoveArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct MemoryBlockDeleteArgs {
     /// Exact block start as an explicit address, including its space when needed
     pub block_start: String,
@@ -171,7 +171,7 @@ fn parse_permissions(value: &str) -> Result<String, String> {
     Ok(permissions)
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct MemoryInfoArgs {
     /// Exact symbol name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -180,7 +180,7 @@ pub struct MemoryInfoArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct MemReadArgs {
     /// Explicit 0x-prefixed start address or exact symbol name (e.g. main)
     pub address: String,
@@ -194,14 +194,14 @@ pub struct MemReadArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(ValueEnum, Clone, Copy, Serialize, Deserialize, Debug)]
+#[derive(ValueEnum, Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MemorySource {
     Memory,
     Original,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct VtableReadArgs {
     /// Address point (slot 0): exact symbol name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]
@@ -221,9 +221,6 @@ pub struct VtableReadArgs {
 
 impl VtableReadArgs {
     pub fn validate(&self) -> Result<(), String> {
-        if !(1..=65_536).contains(&self.entries) {
-            return Err("--entries must be an integer from 1 to 65536".into());
-        }
         if self.abi == VtableAbi::Msvc && self.encoding == VtableEncoding::Relative32 {
             return Err("--encoding relative32 requires --abi itanium".into());
         }
@@ -231,21 +228,21 @@ impl VtableReadArgs {
     }
 }
 
-#[derive(ValueEnum, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[derive(ValueEnum, Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VtableAbi {
     Itanium,
     Msvc,
 }
 
-#[derive(ValueEnum, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[derive(ValueEnum, Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VtableEncoding {
     Absolute,
     Relative32,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct MemWriteArgs {
     /// Explicit 0x-prefixed start address or exact symbol name
     pub address: String,
@@ -258,7 +255,7 @@ pub struct MemWriteArgs {
     pub project: Option<String>,
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum PcodeCommands {
     /// Get raw PCode at an address
     At(PcodeAtArgs),
@@ -266,7 +263,7 @@ pub enum PcodeCommands {
     Function(PcodeFunctionArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct PcodeAtArgs {
     /// Explicit 0x-prefixed address or exact symbol name
     pub address: String,
@@ -276,7 +273,7 @@ pub struct PcodeAtArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct PcodeFunctionArgs {
     /// Exact function name or explicit 0x-prefixed address
     pub function: String,
@@ -295,7 +292,7 @@ pub struct PcodeFunctionArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct DisasmArgs {
     /// Exact symbol name or explicit 0x-prefixed address
     #[arg(value_name = "TARGET")]

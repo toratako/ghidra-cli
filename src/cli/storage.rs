@@ -1,10 +1,10 @@
 //! Explicit function ABI locations, shared by partial and complete signature edits.
 use super::{numeric, ObjectOptions};
 use clap::Args;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::BTreeMap;
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct SetStorageArgs {
     /// Exact function name or explicit 0x-prefixed entry address
     pub target: String,
@@ -14,7 +14,7 @@ pub struct SetStorageArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Default, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Default, Debug)]
 pub struct FunctionStorageOptions {
     /// Place a named parameter in a register; repeat for different parameters
     #[arg(long, num_args = 2, value_names = ["NAME", "REGISTER"], action = clap::ArgAction::Append)]
@@ -82,7 +82,7 @@ impl FunctionStorageOptions {
             (&self.param_register_piece, true, true),
             (&self.param_stack_piece, false, true),
         ] {
-            for group in groups(values, if pieces { 4 } else { 2 })? {
+            for group in values.chunks_exact(if pieces { 4 } else { 2 }) {
                 if group[0].trim().is_empty() {
                     return Err("Parameter name must not be empty".into());
                 }
@@ -107,7 +107,7 @@ impl FunctionStorageOptions {
             (&self.return_register_piece, true),
             (&self.return_stack_piece, false),
         ] {
-            for group in groups(values, 3)? {
+            for group in values.as_chunks::<3>().0 {
                 returns.push(piece(group, register, true)?);
             }
         }
@@ -126,14 +126,6 @@ impl FunctionStorageOptions {
             return_storage: (!returns.is_empty()).then_some(returns),
         }))
     }
-}
-
-fn groups(values: &[String], size: usize) -> Result<std::slice::ChunksExact<'_, String>, String> {
-    let groups = values.chunks_exact(size);
-    if !groups.remainder().is_empty() {
-        return Err(format!("Storage option requires groups of {size} values"));
-    }
-    Ok(groups)
 }
 
 fn piece(values: &[String], register: bool, explicit: bool) -> Result<StoragePiece, String> {

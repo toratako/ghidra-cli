@@ -1,8 +1,7 @@
 use super::{ObjectOptions, QueryOptions};
 use clap::{Args, Subcommand};
-use serde::{Deserialize, Serialize};
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum EquateCommands {
     /// List named integer definitions
     List(QueryOptions),
@@ -18,7 +17,7 @@ pub enum EquateCommands {
     Delete(EquateNameArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct EquateNameArgs {
     /// Exact, case-sensitive definition name
     pub name: String,
@@ -26,7 +25,7 @@ pub struct EquateNameArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct EquateCreateArgs {
     /// Exact, case-sensitive definition name
     pub name: String,
@@ -37,7 +36,7 @@ pub struct EquateCreateArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct EquateOperandArgs {
     /// Explicit address of the instruction start
     #[arg(long = "at", value_name = "ADDRESS")]
@@ -67,7 +66,7 @@ fn parse_equate_value(value: &str) -> Result<String, String> {
     }
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum NamespaceCommands {
     /// List namespaces and classes with their full paths
     List(QueryOptions),
@@ -83,7 +82,7 @@ pub enum NamespaceCommands {
     Delete(NamespaceDeleteArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct NamespaceSelection {
     /// Exact full path from global scope
     pub path: String,
@@ -92,7 +91,7 @@ pub struct NamespaceSelection {
     pub where_expr: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct NamespaceRenameArgs {
     #[command(flatten)]
     pub selection: NamespaceSelection,
@@ -102,7 +101,7 @@ pub struct NamespaceRenameArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 #[command(group(clap::ArgGroup::new("destination").required(true).args(["parent", "global"])))]
 pub struct NamespaceMoveArgs {
     #[command(flatten)]
@@ -117,7 +116,7 @@ pub struct NamespaceMoveArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct NamespaceDeleteArgs {
     #[command(flatten)]
     pub selection: NamespaceSelection,
@@ -128,7 +127,7 @@ pub struct NamespaceDeleteArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct NamespaceGetArgs {
     /// Full path from global scope, e.g. app::Widget
     pub path: String,
@@ -136,7 +135,7 @@ pub struct NamespaceGetArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct NamespaceCreateArgs {
     /// Name of the new namespace or class
     pub name: String,

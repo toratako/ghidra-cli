@@ -1,7 +1,6 @@
 use clap::{Args, Subcommand, ValueEnum};
-use serde::{Deserialize, Serialize};
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum ScriptCommands {
     /// Run a script file (pass "-" to read Java source from stdin instead of a path)
     Run(ScriptRunArgs),
@@ -11,7 +10,7 @@ pub enum ScriptCommands {
     List,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct ScriptRunArgs {
     /// Path to a script file, or "-" to read Java source from stdin
     pub script_path: String,
@@ -33,14 +32,13 @@ pub struct ScriptRunArgs {
     pub args: Vec<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum BatchErrorPolicy {
     Continue,
     Stop,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct BatchArgs {
     /// Command file; selected lines and nested batches are checked before execution
     pub script_file: String,

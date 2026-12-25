@@ -1,7 +1,6 @@
 use clap::Subcommand;
-use serde::{Deserialize, Serialize};
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum BridgeCommands {
     /// Start the bridge
     Start {
@@ -41,7 +40,7 @@ pub enum BridgeCommands {
     },
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum JobCommands {
     /// List active, queued, and recently completed jobs
     List {

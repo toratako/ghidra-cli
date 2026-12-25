@@ -1,8 +1,7 @@
 use super::{ObjectOptions, QueryOptions};
 use clap::{Args, Subcommand};
-use serde::{Deserialize, Serialize};
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum DataCommands {
     /// List defined data objects
     List(QueryOptions),
@@ -10,7 +9,7 @@ pub enum DataCommands {
     Read(DataReadArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct DataReadArgs {
     /// Exact symbol name or explicit 0x-prefixed address; interior addresses select a component
     #[arg(value_name = "TARGET")]

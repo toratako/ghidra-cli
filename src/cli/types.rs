@@ -1,9 +1,9 @@
 use super::numeric;
 use super::options::{parse_page_size, ObjectOptions, QueryOptions};
 use clap::{Args, Subcommand, ValueEnum};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum TypeCommands {
     /// List data types
     List(QueryOptions),
@@ -42,7 +42,7 @@ pub enum TypeCommands {
     Enum(TypeEnumCommands),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 #[command(group(clap::ArgGroup::new("selection").required(true).args(["where_expr", "all"])))]
 pub struct TypeArchiveTransferArgs {
     /// Ghidra data type archive (.gdt), relative to the CLI working directory
@@ -58,7 +58,7 @@ pub struct TypeArchiveTransferArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum TypeArchiveCommands {
     /// List named type definitions in a Ghidra data type archive without loading a program
     Inspect(TypeArchiveInspectArgs),
@@ -68,7 +68,7 @@ pub enum TypeArchiveCommands {
     Export(TypeArchiveTransferArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeArchiveInspectArgs {
     /// Ghidra data type archive (.gdt), relative to the CLI working directory
     #[arg(value_name = "FILE")]
@@ -78,7 +78,7 @@ pub struct TypeArchiveInspectArgs {
 }
 
 /// Archive inspection has a project bridge, but no program target.
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeArchiveQueryOptions {
     /// Project name
     #[arg(long)]
@@ -130,7 +130,7 @@ impl From<&TypeArchiveQueryOptions> for QueryOptions {
     }
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum TypeFieldCommands {
     /// Find typed field reads, writes, and address uses in decompiled functions
     Uses(TypeFieldUsesArgs),
@@ -146,7 +146,7 @@ pub enum TypeFieldCommands {
     Delete(TypeFieldDeleteArgs),
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum TypeCategoryCommands {
     /// List immediate child categories and their direct type counts
     List(TypeCategoryListArgs),
@@ -156,7 +156,7 @@ pub enum TypeCategoryCommands {
     Delete(TypeCategoryArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeCategoryListArgs {
     /// Category path whose immediate children to list, e.g. /
     pub path: String,
@@ -164,7 +164,7 @@ pub struct TypeCategoryListArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeCategoryArgs {
     /// Category path, e.g. /Protocol/Draft
     pub path: String,
@@ -172,20 +172,20 @@ pub struct TypeCategoryArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum TypeEnumCommands {
     /// Edit named enum members
     #[command(subcommand)]
     Member(TypeEnumMemberCommands),
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum TypeEnumMemberCommands {
     /// Remove one enum member by exact name
     Delete(TypeEnumMemberDeleteArgs),
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum TypeCreateCommands {
     /// Create an empty struct; add fields with `type field set` or `type field append`
     Struct(CreateStructArgs),
@@ -197,14 +197,14 @@ pub enum TypeCreateCommands {
     Typedef(TypedefArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeGetArgs {
     pub name: String,
     #[command(flatten)]
     pub options: ObjectOptions,
 }
 
-#[derive(ValueEnum, Clone, Copy, Serialize, Deserialize, Debug, PartialEq, Eq)]
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TypeUseKind {
     Data,
@@ -212,7 +212,7 @@ pub enum TypeUseKind {
     Variable,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeUsesArgs {
     /// Registered type name or full type path; ambiguous names require a path
     #[arg(value_name = "TYPE", value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -227,7 +227,7 @@ pub struct TypeUsesArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeFieldUsesArgs {
     /// Registered struct or union name or full type path
     #[arg(value_name = "TYPE", value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -241,7 +241,7 @@ pub struct TypeFieldUsesArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct CreateStructArgs {
     /// Bare identifier for the new (empty) struct type -- NOT a C-style
     /// struct definition. Build fields afterward with `type field set` or
@@ -254,7 +254,7 @@ pub struct CreateStructArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct CreateUnionArgs {
     /// Bare identifier for the new empty union
     pub name: String,
@@ -264,7 +264,7 @@ pub struct CreateUnionArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 #[command(group(clap::ArgGroup::new("source").required(true).args(["code", "file", "stdin"])))]
 pub struct ImportCArgs {
     /// C code containing type definitions
@@ -285,7 +285,7 @@ pub struct ImportCArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeDeleteArgs {
     /// Name or path of the type to delete
     pub name: String,
@@ -295,7 +295,7 @@ pub struct TypeDeleteArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeRenameArgs {
     /// Current name of the type
     pub old_name: String,
@@ -307,7 +307,7 @@ pub struct TypeRenameArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeCloneArgs {
     /// Registered struct, union, enum, typedef, or function type name or path
     pub type_name: String,
@@ -320,7 +320,7 @@ pub struct TypeCloneArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeSetDescriptionArgs {
     /// Registered struct, union, or enum name or full type path
     #[arg(value_name = "TYPE")]
@@ -332,7 +332,7 @@ pub struct TypeSetDescriptionArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeResizeArgs {
     /// Nonpacked struct name or full type path
     pub type_name: String,
@@ -343,7 +343,7 @@ pub struct TypeResizeArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeMoveArgs {
     /// Registered struct, union, enum, typedef, or function type name or path
     pub type_name: String,
@@ -354,7 +354,7 @@ pub struct TypeMoveArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct CreateEnumArgs {
     /// Enum type name
     pub name: String,
@@ -387,7 +387,7 @@ impl CreateEnumArgs {
     }
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypedefArgs {
     /// Name for the new typedef
     pub name: String,
@@ -400,7 +400,7 @@ pub struct TypedefArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeFieldAppendArgs {
     /// Struct or union name or full type path
     pub type_name: String,
@@ -419,7 +419,7 @@ pub struct TypeFieldAppendArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeFieldCreateBitfieldArgs {
     /// Nonpacked struct name or full type path
     pub type_name: String,
@@ -448,7 +448,7 @@ pub struct TypeFieldCreateBitfieldArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeFieldDeleteArgs {
     /// Struct or union name or full type path
     pub type_name: String,
@@ -460,7 +460,7 @@ pub struct TypeFieldDeleteArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeEnumMemberDeleteArgs {
     /// Enum name or full type path
     pub type_name: String,
@@ -481,7 +481,7 @@ fn parse_positive_type_integer(value: &str) -> Result<i32, String> {
     numeric::ranged(value, 1, i32::MAX as i128)
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 #[command(group(clap::ArgGroup::new("field_edit").required(true).multiple(true).args(["name", "field_type", "bit_size", "comment"])))]
 pub struct TypeFieldSetArgs {
     /// Struct or union name or full type path
@@ -509,7 +509,7 @@ pub struct TypeFieldSetArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct TypeFieldClearArgs {
     /// Structure name or full type path
     pub type_name: String,
@@ -521,7 +521,7 @@ pub struct TypeFieldClearArgs {
     pub project: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 #[group(id = "field_selector", required = true, multiple = false)]
 pub struct TypeFieldSelector {
     /// Struct field's starting byte offset, in decimal or 0x hexadecimal

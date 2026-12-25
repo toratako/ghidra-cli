@@ -63,10 +63,6 @@ fn validate_arguments(command: &Commands) -> anyhow::Result<()> {
             args.type_bindings.validate().map_err(anyhow::Error::msg)?;
         }
         Commands::Function(cli::FunctionCommands::SetBody(args)) => {
-            anyhow::ensure!(
-                !args.ranges.is_empty() && args.ranges.len().is_multiple_of(2),
-                "--range requires START END pairs"
-            );
             for address in &args.ranges {
                 anyhow::ensure!(
                     ExplicitAddress::parse(address).is_some(),
@@ -154,44 +150,34 @@ fn target_selector(command: &Commands) -> Option<(Option<&str>, Option<&str>)> {
 mod tests {
     use super::*;
     use clap::Parser;
-    use serde_json::json;
 
     #[test]
-    fn virtual_callers_deserialized_commands_revalidate_before_query_planning() {
-        let cli = cli::Cli::try_parse_from([
-            "ghidra-cli",
-            "find",
-            "virtual-callers",
-            "Widget::draw",
-            "--vtable",
-            "0x2000",
-            "--entries",
-            "2",
-            "--abi",
-            "itanium",
-        ])
-        .unwrap();
-        let valid = serde_json::to_value(&cli.command).unwrap();
-        for (field, invalid) in [
-            ("entries", json!(0)),
-            ("entries", json!(65537)),
-            ("function", json!("")),
-            ("vtable", json!("  ")),
-            ("within", json!("")),
+    fn virtual_callers_reject_blank_names_before_query_planning() {
+        for (function, vtable, within) in [
+            (" ", "0x2000", "main"),
+            ("Widget::draw", "  ", "main"),
+            ("Widget::draw", "0x2000", " "),
         ] {
-            let mut raw = valid.clone();
-            raw["Find"]["VirtualCallers"][field] = invalid;
-            let command: Commands = serde_json::from_value(raw).unwrap();
-            assert!(
-                crate::app::parse_command_query(&command).is_err(),
-                "{field}"
-            );
-        }
-        for entries in [1, 65536] {
-            let mut raw = valid.clone();
-            raw["Find"]["VirtualCallers"]["entries"] = json!(entries);
-            let command: Commands = serde_json::from_value(raw).unwrap();
-            crate::app::parse_command_query(&command).unwrap();
+            let cli = cli::Cli::try_parse_from([
+                "ghidra-cli",
+                "find",
+                "virtual-callers",
+                function,
+                "--vtable",
+                vtable,
+                "--entries",
+                "2",
+                "--abi",
+                "itanium",
+                "--within",
+                within,
+            ])
+            .unwrap();
+            let error = crate::app::parse_command_query(&cli.command)
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(error.ends_with("must not be empty"), "{error}");
         }
     }
 }

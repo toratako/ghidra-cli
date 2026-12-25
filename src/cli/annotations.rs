@@ -1,8 +1,7 @@
 use super::options::{ObjectOptions, QueryOptions};
 use clap::{Args, Subcommand};
-use serde::{Deserialize, Serialize};
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct RenameArgs {
     /// Exact symbol name; bare hex and generated names are not inferred addresses
     pub old_name: String,
@@ -30,7 +29,7 @@ pub struct RenameArgs {
     pub project: Option<String>,
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum SymbolCommands {
     /// List all symbols
     List(QueryOptions),
@@ -52,7 +51,7 @@ pub enum SymbolCommands {
     SetPrimary(SymbolSetPrimaryArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct SymbolSelectionArgs {
     /// Exact symbol name
     pub name: String,
@@ -64,7 +63,7 @@ pub struct SymbolSelectionArgs {
     pub where_expr: Option<String>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct SymbolSetNamespaceArgs {
     #[command(flatten)]
     pub selection: SymbolSelectionArgs,
@@ -78,7 +77,7 @@ pub struct SymbolSetNamespaceArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct SymbolSetPrimaryArgs {
     #[command(flatten)]
     pub selection: SymbolSelectionArgs,
@@ -86,7 +85,7 @@ pub struct SymbolSetPrimaryArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct SymbolGetArgs {
     /// Exact symbol name or explicit 0x-prefixed address
     pub name: String,
@@ -94,7 +93,7 @@ pub struct SymbolGetArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct SymbolDeleteArgs {
     /// Exact symbol name; bare hex and generated names are not inferred addresses
     pub name: String,
@@ -118,7 +117,7 @@ pub struct SymbolDeleteArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct CreateLabelArgs {
     /// Explicit address, e.g. 0x404000 or overlay:0x1000
     pub address: String,
@@ -129,7 +128,7 @@ pub struct CreateLabelArgs {
     pub project: Option<String>,
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum BookmarkCommands {
     /// List all bookmarks
     List(QueryOptions),
@@ -141,7 +140,7 @@ pub enum BookmarkCommands {
     Delete(BookmarkDeleteArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct BookmarkSetArgs {
     /// Explicit address; no function-start normalization is performed
     pub address: String,
@@ -164,7 +163,7 @@ pub struct BookmarkSetArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct BookmarkDeleteArgs {
     /// Explicit address; no function-start normalization is performed
     pub address: String,
@@ -178,7 +177,7 @@ pub struct BookmarkDeleteArgs {
     pub options: ObjectOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct BookmarkGetArgs {
     /// Explicit address, e.g. 0x401000 or overlay:0x1000
     pub address: String,
@@ -186,7 +185,7 @@ pub struct BookmarkGetArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Subcommand, Clone, Serialize, Deserialize, Debug)]
+#[derive(Subcommand, Clone, Debug)]
 pub enum CommentCommands {
     /// List EOL, PRE, POST, and PLATE comments
     List(QueryOptions),
@@ -198,7 +197,7 @@ pub enum CommentCommands {
     Delete(CommentDeleteArgs),
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct CommentGetArgs {
     /// Explicit address, e.g. 0x401000 or overlay:0x1000
     pub address: String,
@@ -206,7 +205,7 @@ pub struct CommentGetArgs {
     pub options: QueryOptions,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 #[command(group(clap::ArgGroup::new("scope").required(true).args(["comment_type", "all"])))]
 pub struct CommentDeleteArgs {
     /// Explicit address, e.g. 0x401000 or overlay:0x1000
@@ -234,7 +233,7 @@ pub struct CommentDeleteArgs {
     pub format: Option<super::OutputFormat>,
 }
 
-#[derive(Args, Clone, Serialize, Deserialize, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct CommentSetArgs {
     /// Explicit address, e.g. 0x401000 or overlay:0x1000
     pub address: String,
