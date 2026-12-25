@@ -3,9 +3,10 @@ mod recovery;
 pub(super) use recovery::{add_recovery, in_project};
 
 use crate::cli::{BatchErrorPolicy, Cli, Commands};
-use crate::ipc::protocol::{BridgeCommandError, BridgeOutcomeUnknownError, BridgeTimeoutError};
+use crate::error::Facts;
+use crate::ipc::protocol::BridgeCommandError;
 use clap::Parser;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 /// Parsed commands and nested files are retained until execution finishes.
@@ -55,7 +56,7 @@ pub(super) fn validate_prepared(
 ) -> anyhow::Result<()> {
     fn visit(
         batch: &PreparedBatch,
-        errors: &mut Vec<serde_json::Value>,
+        errors: &mut Vec<Value>,
         validate: &impl Fn(&Cli) -> anyhow::Result<()>,
     ) {
         for line in &batch.lines {
@@ -80,7 +81,7 @@ fn report_validation_errors(
     file: &Path,
     from_line: Option<usize>,
     batch: Option<&PreparedBatch>,
-    errors: Vec<serde_json::Value>,
+    errors: Vec<Value>,
 ) -> anyhow::Result<()> {
     if !errors.is_empty() {
         let count = batch.map_or(0, |batch| batch.commands_parsed);
@@ -132,7 +133,7 @@ fn read_batch(
     from_line: Option<usize>,
     source: Option<&SourceLine<'_>>,
     active: &mut Vec<PathBuf>,
-    errors: &mut Vec<serde_json::Value>,
+    errors: &mut Vec<Value>,
     validate: &impl Fn(&Cli) -> anyhow::Result<()>,
 ) -> Option<PreparedBatch> {
     let loaded = (|| -> anyhow::Result<_> {
@@ -287,8 +288,8 @@ pub(super) fn split_arguments(line: &str) -> anyhow::Result<Vec<String>> {
 pub(super) fn execute_batch(
     batch: &PreparedBatch,
     on_error: BatchErrorPolicy,
-    mut execute: impl FnMut(&PreparedLine) -> anyhow::Result<serde_json::Value>,
-) -> anyhow::Result<serde_json::Value> {
+    mut execute: impl FnMut(&PreparedLine) -> anyhow::Result<Value>,
+) -> anyhow::Result<Value> {
     let lines = &batch.lines;
     let mut results = Vec::new();
     let mut failed = 0;
@@ -306,32 +307,16 @@ pub(super) fn execute_batch(
                 if let Some(target) = error.downcast_ref::<recovery::CommandTarget>() {
                     row["project"] = json!(target.project);
                 }
-                let timeout = error.downcast_ref::<BridgeTimeoutError>().is_some();
-                let unknown = error.downcast_ref::<BridgeOutcomeUnknownError>().is_some();
-                outcome_unknown |= timeout || unknown;
-                let mut stop = timeout || unknown || on_error == BatchErrorPolicy::Stop;
-                if let Some(error) = error.downcast_ref::<BridgeCommandError>() {
-                    row["detail"] = error.detail.clone();
-                    save_failed |=
-                        error.detail.get("save_failed").and_then(|v| v.as_bool()) == Some(true);
-                    transaction_failed |= error
-                        .detail
-                        .get("transaction_failed")
-                        .and_then(|v| v.as_bool())
-                        == Some(true);
-                    stop |= save_failed || transaction_failed;
+                let detail = crate::error::request_detail(&error);
+                let facts = Facts::read(&error, detail.as_ref().unwrap_or(&Value::Null));
+                save_failed |= facts.save_failed;
+                transaction_failed |= facts.transaction_failed;
+                outcome_unknown |= facts.outcome_unknown;
+                let stop = facts.stops_batch() || on_error == BatchErrorPolicy::Stop;
+                if let Some(detail) = detail {
+                    row["detail"] = detail;
                 }
-                if timeout || unknown {
-                    if !row["detail"].is_object() {
-                        row["detail"] = json!({});
-                    }
-                    row["detail"]["outcome_unknown"] = json!(true);
-                    if let Some(job) = error.downcast_ref::<crate::ipc::protocol::BridgeJob>() {
-                        row["detail"]["job_id"] = json!(job.id);
-                        row["detail"]["command"] = json!(job.command);
-                    }
-                }
-                row["exit_code"] = json!(if timeout { 75 } else { 1 });
+                row["exit_code"] = json!(facts.exit_code());
                 last_error = Some(error);
                 if stop {
                     results.push(row);

@@ -1,3 +1,7 @@
+use crate::ipc::protocol::{
+    BridgeCommandError, BridgeJob, BridgeOutcomeUnknownError, BridgeTimeoutError,
+};
+use serde_json::Value;
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -95,25 +99,121 @@ fn io_kind_name(kind: std::io::ErrorKind) -> &'static str {
     }
 }
 
-/// Share structured diagnostics between standalone errors and workflow checkpoints.
-pub(crate) fn diagnostic_detail(error: &anyhow::Error) -> serde_json::Value {
-    let mut detail = error
-        .downcast_ref::<crate::ipc::protocol::BridgeCommandError>()
-        .map(|error| error.detail.clone())
-        .unwrap_or_else(|| serde_json::json!({}));
-    if error
-        .downcast_ref::<crate::ipc::protocol::BridgeOutcomeUnknownError>()
-        .is_some()
-        || error
-            .downcast_ref::<crate::ipc::protocol::BridgeTimeoutError>()
-            .is_some()
-    {
-        detail["outcome_unknown"] = serde_json::json!(true);
+/// What is known about a failed command. Several facts can hold at once.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Facts {
+    /// The wait expired; the job may still be running.
+    pub timed_out: bool,
+    pub outcome_unknown: bool,
+    /// `job result` found the job still running.
+    pub result_pending: bool,
+    pub save_failed: bool,
+    pub transaction_failed: bool,
+    pub partial_changes_saved: bool,
+    pub rolled_back: bool,
+    pub import_saved: bool,
+}
+
+/// Why the program state must be inspected before anything is run again.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Inspect {
+    Timeout,
+    OutcomeUnknown,
+    SaveFailed,
+    TransactionFailed,
+    PartialChangesSaved,
+    ImportSaved,
+    UnconfirmedFailure,
+}
+
+impl Facts {
+    /// `detail` carries the flags of a [`request_detail`] or [`diagnostic_detail`].
+    pub(crate) fn from_detail(detail: &Value, timed_out: bool) -> Self {
+        Self {
+            timed_out,
+            outcome_unknown: detail["outcome_unknown"] == true,
+            result_pending: detail["result_state"] == "pending",
+            save_failed: detail["save_failed"] == true,
+            transaction_failed: detail["transaction_failed"] == true,
+            partial_changes_saved: detail["partial_changes_saved"] == true,
+            rolled_back: detail["rolled_back"] == true,
+            import_saved: detail["import_status"] == "saved",
+        }
     }
-    if let Some(job) = error.downcast_ref::<crate::ipc::protocol::BridgeJob>() {
+
+    pub(crate) fn read(error: &anyhow::Error, detail: &Value) -> Self {
+        Self::from_detail(detail, error.downcast_ref::<BridgeTimeoutError>().is_some())
+    }
+
+    /// EX_TEMPFAIL lets callers poll a job that may still be running.
+    pub(crate) fn exit_code(self) -> i32 {
+        if self.timed_out || self.result_pending {
+            75
+        } else {
+            1
+        }
+    }
+
+    /// Later batch lines must not run, whatever the error policy.
+    pub(crate) fn stops_batch(self) -> bool {
+        self.timed_out || self.outcome_unknown || self.save_failed || self.transaction_failed
+    }
+
+    /// The most severe reason wins. `None` means the edit is confirmed rolled back.
+    pub(crate) fn inspection(self) -> Option<Inspect> {
+        if self.timed_out {
+            Some(Inspect::Timeout)
+        } else if self.outcome_unknown {
+            Some(Inspect::OutcomeUnknown)
+        } else if self.save_failed {
+            Some(Inspect::SaveFailed)
+        } else if self.transaction_failed {
+            Some(Inspect::TransactionFailed)
+        } else if self.partial_changes_saved {
+            Some(Inspect::PartialChangesSaved)
+        } else if self.import_saved {
+            // Rollback describes the failed follow-up request, not the durable
+            // import completed earlier in the same CLI line.
+            Some(Inspect::ImportSaved)
+        } else if self.rolled_back {
+            None
+        } else {
+            Some(Inspect::UnconfirmedFailure)
+        }
+    }
+}
+
+/// Human-facing text of an error. A bridge report's message already stands alone.
+pub(crate) fn message(error: &anyhow::Error) -> String {
+    if error.downcast_ref::<BridgeCommandError>().is_some() {
+        error.to_string()
+    } else {
+        format!("{error:#}")
+    }
+}
+
+/// The bridge's structured detail, plus the identity of a request that was never answered.
+pub(crate) fn request_detail(error: &anyhow::Error) -> Option<Value> {
+    let mut detail = error
+        .downcast_ref::<BridgeCommandError>()
+        .map(|error| error.detail.clone());
+    if error.downcast_ref::<BridgeOutcomeUnknownError>().is_some()
+        || error.downcast_ref::<BridgeTimeoutError>().is_some()
+    {
+        detail.get_or_insert_with(|| serde_json::json!({}))["outcome_unknown"] =
+            serde_json::json!(true);
+    }
+    if let Some(job) = error.downcast_ref::<BridgeJob>() {
+        let detail = detail.get_or_insert_with(|| serde_json::json!({}));
         detail["job_id"] = serde_json::json!(job.id);
         detail["command"] = serde_json::json!(job.command);
     }
+    detail
+}
+
+/// Share structured diagnostics between standalone errors and workflow checkpoints.
+pub(crate) fn diagnostic_detail(error: &anyhow::Error) -> Value {
+    let mut detail = request_detail(error).unwrap_or_else(|| serde_json::json!({}));
     for cause in error.chain() {
         if let Some(GhidraError::Installation(error)) = cause.downcast_ref::<GhidraError>() {
             detail["installation"] = serde_json::json!(error);

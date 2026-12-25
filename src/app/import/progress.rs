@@ -1,5 +1,6 @@
 //! Import checkpoints and failure recovery after durable side effects.
 
+use crate::error::Facts;
 use serde_json::json;
 use std::path::Path;
 
@@ -65,14 +66,15 @@ impl ImportProgress {
                 fields.insert("imported_program".into(), json!(program));
             }
         }
+        let facts = Facts::read(&error, &detail);
         let mut message = format!(
             "{} failed: {error:#}. Import: {}; analysis: {}",
             self.stage,
             detail["import_status"].as_str().unwrap_or("unknown"),
             detail["analysis_status"].as_str().unwrap_or("unknown")
         );
-        if detail["import_status"] == "saved" {
-            if detail["transaction_failed"] == true {
+        if facts.import_saved {
+            if facts.transaction_failed {
                 message.push_str(
                     ". Do not re-import. Keep the bridge running: rollback is unconfirmed. \
                      Close outstanding transactions through their owner and inspect the program \
@@ -82,7 +84,7 @@ impl ImportProgress {
                 // A lost startup capability response is a control request,
                 // after import and analysis finished. It has no queued job to
                 // inspect and cannot make those completed stages unknown.
-                let unknown_job = detail["outcome_unknown"] == true
+                let unknown_job = facts.outcome_unknown
                     && !(self.stage == "bridge.start"
                         && matches!(self.analysis, "completed" | "skipped")
                         && error
@@ -96,7 +98,7 @@ impl ImportProgress {
                         "--project".into(),
                         project.to_string_lossy().into_owned(),
                     ]
-                } else if detail["save_failed"] == true {
+                } else if facts.save_failed {
                     vec![
                         "ghidra-cli".into(),
                         "program".into(),

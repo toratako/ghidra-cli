@@ -2,6 +2,7 @@ use super::PreparedBatch;
 use crate::app::project;
 use crate::app::recovery::{render_command, working_directory};
 use crate::cli::Cli;
+use crate::error::{Facts, Inspect};
 use crate::ipc::protocol::BridgeCommandError;
 use serde::Serialize;
 use serde_json::Value;
@@ -21,11 +22,7 @@ impl std::fmt::Display for CommandTarget {
 }
 
 pub(crate) fn in_project(error: anyhow::Error, project: &Path) -> anyhow::Error {
-    let message = if error.downcast_ref::<BridgeCommandError>().is_some() {
-        error.to_string()
-    } else {
-        format!("{error:#}")
-    };
+    let message = crate::error::message(&error);
     error.context(CommandTarget {
         project: project.to_owned(),
         message,
@@ -86,27 +83,8 @@ fn failures<'a>(report: &'a Value, parents: &[Location], found: &mut Vec<Failure
     }
 }
 
-fn inspection_reason(row: &Value) -> Option<&'static str> {
-    let detail = &row["detail"];
-    if row["exit_code"] == 75 {
-        Some("timeout")
-    } else if detail["outcome_unknown"] == true {
-        Some("outcome_unknown")
-    } else if detail["save_failed"] == true {
-        Some("save_failed")
-    } else if detail["transaction_failed"] == true {
-        Some("transaction_failed")
-    } else if detail["partial_changes_saved"] == true {
-        Some("partial_changes_saved")
-    } else if detail["import_status"] == "saved" {
-        // Rollback describes the failed follow-up request, not the durable
-        // import completed earlier in the same CLI line.
-        Some("import_saved")
-    } else if detail["rolled_back"] == true {
-        None
-    } else {
-        Some("unconfirmed_failure")
-    }
+fn inspection(row: &Value) -> Option<Inspect> {
+    Facts::from_detail(&row["detail"], row["exit_code"] == 75).inspection()
 }
 
 fn continued_after_failure(report: &Value) -> bool {
@@ -128,15 +106,17 @@ fn describe(report: &Value, project: &Path) -> Option<Recovery> {
     let unsafe_failure = found
         .iter()
         .rev()
-        .find_map(|failure| inspection_reason(failure.row).map(|reason| (failure, reason)));
+        .find_map(|failure| inspection(failure.row).map(|reason| (failure, reason)));
     let (failure, action, reason, message) = if let Some((failure, reason)) = unsafe_failure {
-        let message = match reason {
-            "timeout" | "outcome_unknown" => "The command may still be running or may already have completed. Inspect jobs and the program state before choosing a restart line.",
-            "save_failed" => "Changes may remain in memory. Keep the bridge running, resolve the save failure, then retry program save for this project. Inspect the command result before choosing a restart line; do not repeat the edit.",
-            "transaction_failed" => "Rollback is unconfirmed. Keep the bridge running and close outstanding transactions through their owner before saving or retrying.",
-            "partial_changes_saved" => "Partial changes were saved. Inspect the program and any external effects before choosing a restart line.",
-            "import_saved" => "The import was already saved. Do not re-import. Recover the remaining import or analysis step using this command's diagnostics, then retry only failed or unexecuted operations.",
-            _ => "Rollback has not been confirmed. Inspect this command's result and any program or external effects before retrying.",
+        let unanswered = "The command may still be running or may already have completed. Inspect jobs and the program state before choosing a restart line.";
+        let (reason, message) = match reason {
+            Inspect::Timeout => ("timeout", unanswered),
+            Inspect::OutcomeUnknown => ("outcome_unknown", unanswered),
+            Inspect::SaveFailed => ("save_failed", "Changes may remain in memory. Keep the bridge running, resolve the save failure, then retry program save for this project. Inspect the command result before choosing a restart line; do not repeat the edit."),
+            Inspect::TransactionFailed => ("transaction_failed", "Rollback is unconfirmed. Keep the bridge running and close outstanding transactions through their owner before saving or retrying."),
+            Inspect::PartialChangesSaved => ("partial_changes_saved", "Partial changes were saved. Inspect the program and any external effects before choosing a restart line."),
+            Inspect::ImportSaved => ("import_saved", "The import was already saved. Do not re-import. Recover the remaining import or analysis step using this command's diagnostics, then retry only failed or unexecuted operations."),
+            Inspect::UnconfirmedFailure => ("unconfirmed_failure", "Rollback has not been confirmed. Inspect this command's result and any program or external effects before retrying."),
         };
         (failure, "inspect_state", reason, message)
     } else if found.len() > 1 || continued_after_failure(report) {

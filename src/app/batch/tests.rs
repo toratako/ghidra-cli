@@ -1,4 +1,5 @@
 use super::*;
+use crate::ipc::protocol::BridgeTimeoutError;
 
 fn execute_test_batch(
     content: &str,

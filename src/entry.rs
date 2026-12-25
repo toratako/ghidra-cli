@@ -2,9 +2,8 @@
 
 use crate::app::{self, run_command};
 use crate::cli::Cli;
-use crate::{error, format, ipc};
+use crate::{error, format};
 use clap::Parser;
-use serde_json::Value;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::Layer;
@@ -141,25 +140,14 @@ fn parser_diagnostic_output(args: &[std::ffi::OsString], stdout_terminal: bool) 
 }
 
 fn format_error(error: &anyhow::Error, output: app::Output, verbose: u8) -> (i32, String) {
-    // A timeout may leave a job running; preserve EX_TEMPFAIL so callers can poll jobs.
-    let timeout = error
-        .downcast_ref::<ipc::protocol::BridgeTimeoutError>()
-        .is_some();
     let detail = error::diagnostic_detail(error);
-    let pending = detail["result_state"] == "pending";
-    let code = if timeout || pending { 75 } else { 1 };
+    let facts = error::Facts::read(error, &detail);
+    let code = facts.exit_code();
     let detail = detail.as_object().filter(|map| !map.is_empty());
-    let message = if error
-        .downcast_ref::<ipc::protocol::BridgeCommandError>()
-        .is_some()
-    {
-        error.to_string()
-    } else {
-        format!("{error:#}")
-    };
+    let message = error::message(error);
     if output.json {
         let mut value = serde_json::json!({
-            "status": if timeout { "timeout" } else if pending { "pending" } else { "error" },
+            "status": if facts.timed_out { "timeout" } else if facts.result_pending { "pending" } else { "error" },
             "message": message,
             "exit_code": code,
         });
@@ -173,14 +161,12 @@ fn format_error(error: &anyhow::Error, output: app::Output, verbose: u8) -> (i32
                 .expect("error JSON is serializable"),
         )
     } else {
-        let prefix = if timeout { "Timeout" } else { "Error" };
+        let prefix = if facts.timed_out { "Timeout" } else { "Error" };
         let mut text = format!("{prefix}: {message}");
-        if let Some(detail) = detail {
-            if detail.get("rolled_back").and_then(Value::as_bool) == Some(true) {
-                text.push_str("\nChanges from this command were rolled back.");
-            } else if detail.get("partial_changes_saved").and_then(Value::as_bool) == Some(true) {
-                text.push_str("\nPartial changes were saved; inspect the program before retrying.");
-            }
+        if facts.rolled_back {
+            text.push_str("\nChanges from this command were rolled back.");
+        } else if facts.partial_changes_saved {
+            text.push_str("\nPartial changes were saved; inspect the program before retrying.");
         }
         if verbose >= 2 {
             if let Some(detail) = detail {
@@ -211,6 +197,7 @@ fn apply_global_env_overrides(cli: &Cli) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ipc;
     use serde_json::{json, Value};
 
     #[test]
