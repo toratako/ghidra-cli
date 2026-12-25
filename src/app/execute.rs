@@ -15,6 +15,7 @@ mod validation;
 
 pub(super) use validation::validate_command_syntax;
 
+use super::output::Output;
 use crate::cli::{self, Commands};
 use crate::ipc::client::BridgeClient;
 
@@ -22,7 +23,7 @@ use crate::ipc::client::BridgeClient;
 pub(super) fn execute_via_bridge(
     client: &BridgeClient,
     command: &Commands,
-    quiet: bool,
+    output: Output,
     fetch: &crate::query::FetchParams,
 ) -> anyhow::Result<serde_json::Value> {
     use serde_json::json;
@@ -31,14 +32,10 @@ pub(super) fn execute_via_bridge(
 
     match command {
         Commands::Analysis(cli::AnalysisCommands::Run(args)) => {
-            if !quiet {
-                eprintln!("Analyzing...");
-            }
+            output.progress("Analyzing...");
             let result =
                 client.analysis_run(args.start.as_deref(), args.end.as_deref(), args.pending)?;
-            if !quiet {
-                eprintln!("Analysis complete!");
-            }
+            output.progress("Analysis complete!");
             Ok(json!({
                 "command": "analysis run",
                 "status": "success",

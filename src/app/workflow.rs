@@ -219,5 +219,5 @@ fn execute_single(
         }
         _ => client,
     };
-    execute_via_bridge(&client, &cli.command, output.quiet || output.json, fetch)
+    execute_via_bridge(&client, &cli.command, output, fetch)
 }

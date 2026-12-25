@@ -173,6 +173,30 @@ fn analysis_run_preserves_target_selection_and_results_in_standalone_and_batch()
     }
 }
 
+/// Progress has no reader here, which must not lose the finished analysis's result.
+#[cfg(unix)]
+#[test]
+fn analysis_run_reports_its_result_when_stderr_is_closed() {
+    use std::os::{fd::OwnedFd, unix::net::UnixStream};
+    use std::process::{Command, Stdio};
+    let bridge = RecordedBridge::new();
+    let (reader, writer) = UnixStream::pair().unwrap();
+    drop(reader);
+    let writer: OwnedFd = writer.into();
+    let config = bridge.root.path().join("config.yaml");
+    std::fs::write(&config, "default_output_format: compact\n").unwrap();
+    let output = Command::new(assert_cmd::cargo::cargo_bin!("ghidra-cli"))
+        .env("GHIDRA_CLI_CONFIG", &config)
+        .arg("--project")
+        .arg(&bridge.project)
+        .args(["analysis", "run", "--program", "B"])
+        .stderr(Stdio::from(writer))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("function_count"));
+}
+
 #[test]
 fn analysis_run_honors_project_overrides_in_standalone_and_batch() {
     let first = RecordedBridge::new();

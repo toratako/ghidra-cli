@@ -17,6 +17,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Report an import failure with an unknown outcome once, with `job result` as
   its only recovery command. The error text appeared twice, and a saved import
   also suggested `job list`.
+- Report the result of `analysis run` when stderr has been closed. Showing
+  progress crashed the command before or after the analysis ran.
 
 ## [0.11.0] - 2026-12-24
 
