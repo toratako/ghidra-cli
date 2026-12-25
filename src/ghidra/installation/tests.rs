@@ -381,9 +381,10 @@ fn inputs() -> Inputs {
     }
 }
 
-fn status(error: &GhidraError) -> &str {
+/// The status as reported in structured diagnostics.
+fn status(error: &GhidraError) -> serde_json::Value {
     match error {
-        GhidraError::Installation(e) => e.status,
+        GhidraError::Installation(e) => serde_json::json!(e.status),
         _ => panic!("unexpected error: {error}"),
     }
 }
@@ -842,7 +843,7 @@ fn candidate_identity_respects_filesystem_case_sensitivity() {
         let GhidraError::Installation(error) = selected.unwrap_err() else {
             panic!("expected distinct installation candidates");
         };
-        assert_eq!(error.status, "ambiguous");
+        assert_eq!(error.status, DetectionStatus::Ambiguous);
         assert_eq!(error.candidates.len(), 2);
     }
 }

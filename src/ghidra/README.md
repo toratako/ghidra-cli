@@ -10,7 +10,7 @@
 | `bridge/headless.rs` | Shared directory/JAR launch construction, Java environment selection, and compile diagnostics |
 | `bridge/sources.rs` | Embedded Java source inventory, complete bundle publication, and diagnostic source staging |
 | `installation.rs` | Installation resolution, shared file validation, diagnostics, and cited package layouts |
-| `mod.rs` | Module root, `GhidraClient` for project/installation operations |
+| `mod.rs` | Module root |
 | `project.rs` | Project descriptor/data paths, persisted-data checks, and project-name enumeration |
 | `scripts/GhidraCliBridge.java` | GhidraScript entry point and access to inherited script state |
 | `scripts/ghidracli/` | Java runtime, transport, scheduling, program session, and command handlers; see [Java bridge map](scripts/ghidracli/README.md) |

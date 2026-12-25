@@ -3,7 +3,8 @@ use super::project::resolve_project_name;
 use crate::cli;
 use crate::config::Config;
 use crate::error::GhidraError;
-use crate::ghidra::GhidraClient;
+use crate::ghidra::bridge;
+use crate::ghidra::installation::Installation;
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -116,8 +117,8 @@ pub(super) fn handle_project_command(
         }
 
         ProjectCommands::Delete { name } => {
-            let client = GhidraClient::new(config.clone())?;
-            let deleted = client.delete_project(&name)?;
+            let (installation, path) = managed_project(&config, &name)?;
+            let deleted = bridge::delete_project(&path, &installation)?;
             output.result(
                 &json!({"project": name, "deleted": deleted}),
                 &format!(
@@ -128,8 +129,8 @@ pub(super) fn handle_project_command(
             )?;
         }
         ProjectCommands::Archive { name, output: path } => {
-            let client = GhidraClient::new(config.clone())?;
-            let result = client.archive_project(&name, &path)?;
+            let (installation, project) = managed_project(&config, &name)?;
+            let result = bridge::archive::archive_project(&project, &path, &installation)?;
             output.result(
                 &result,
                 &format!(
@@ -141,8 +142,8 @@ pub(super) fn handle_project_command(
             )?;
         }
         ProjectCommands::Restore { archive, name } => {
-            let client = GhidraClient::new(config.clone())?;
-            let result = client.restore_project(&archive, &name)?;
+            let (installation, project) = managed_project(&config, &name)?;
+            let result = bridge::archive::restore_project(&archive, &project, &installation)?;
             output.result(
                 &result,
                 &format!(
@@ -172,6 +173,17 @@ pub(super) fn handle_project_command(
     }
 
     Ok(())
+}
+
+/// Operations that change a project need Ghidra, and an existing projects
+/// directory in which to resolve its name.
+fn managed_project(config: &Config, name: &str) -> crate::error::Result<(Installation, PathBuf)> {
+    let installation = config.get_ghidra_installation()?;
+    let directory = std::path::absolute(config.get_project_dir()?)?;
+    if !directory.exists() {
+        std::fs::create_dir_all(&directory)?;
+    }
+    Ok((installation, directory.join(name)))
 }
 
 fn archive_dependencies(result: &serde_json::Value) -> String {

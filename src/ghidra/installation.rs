@@ -59,9 +59,17 @@ fn serialize_path<S: serde::Serializer>(
     serializer.serialize_str(&path.to_string_lossy())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DetectionStatus {
+    Invalid,
+    Ambiguous,
+    NotFound,
+}
+
 #[derive(Debug, Serialize)]
 pub struct DetectionError {
-    pub status: &'static str,
+    pub status: DetectionStatus,
     pub candidates: Vec<Installation>,
     pub checked: Vec<CheckedPath>,
     #[serde(skip)]
@@ -71,9 +79,9 @@ pub struct DetectionError {
 impl fmt::Display for DetectionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self.status {
-            "invalid" => "Invalid Ghidra installation",
-            "ambiguous" => "Multiple Ghidra installations found",
-            _ => "Ghidra installation not found",
+            DetectionStatus::Invalid => "Invalid Ghidra installation",
+            DetectionStatus::Ambiguous => "Multiple Ghidra installations found",
+            DetectionStatus::NotFound => "Ghidra installation not found",
         })?;
         for candidate in &self.candidates {
             write!(
@@ -325,7 +333,7 @@ fn resolve_inputs(inputs: Inputs) -> Result<Installation> {
         for selection in selections.iter().flatten() {
             search.reject(&selection.path, selection.source, &cause);
         }
-        return Err(search.error("invalid", Some(cause)));
+        return Err(search.error(DetectionStatus::Invalid, Some(cause)));
     }
     if let Some(selection) = selections.into_iter().flatten().next() {
         return inspect_for(
@@ -336,7 +344,7 @@ fn resolve_inputs(inputs: Inputs) -> Result<Installation> {
         )
         .map_err(|cause| {
             search.reject(&selection.path, selection.source, &cause);
-            search.error("invalid", Some(cause))
+            search.error(DetectionStatus::Invalid, Some(cause))
         });
     }
 
@@ -464,7 +472,7 @@ impl Search {
         }
     }
 
-    fn error(self, status: &'static str, cause: Option<GhidraError>) -> GhidraError {
+    fn error(self, status: DetectionStatus, cause: Option<GhidraError>) -> GhidraError {
         GhidraError::Installation(Box::new(DetectionError {
             status,
             candidates: self.candidates,
@@ -477,14 +485,14 @@ impl Search {
         match self.candidates.len() {
             0 => {
                 let status = if self.incomplete {
-                    "invalid"
+                    DetectionStatus::Invalid
                 } else {
-                    "not_found"
+                    DetectionStatus::NotFound
                 };
                 Err(self.error(status, None))
             }
             1 => Ok(self.candidates.remove(0)),
-            _ => Err(self.error("ambiguous", None)),
+            _ => Err(self.error(DetectionStatus::Ambiguous, None)),
         }
     }
 }
