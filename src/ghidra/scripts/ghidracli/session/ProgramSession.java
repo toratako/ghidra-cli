@@ -465,7 +465,8 @@ public final class ProgramSession {
       // again before starting deletion, then restore selection on failure.
       monitor().checkCancelled();
       file.delete();
-    } catch (Exception failure) {
+    } catch (Exception | Error failure) {
+      if (failure instanceof Error error && JsonProtocol.isFatalError(error)) throw error;
       // Do not release other consumers or terminate checkouts. Restore
       // our selection when Ghidra refuses to delete the closed file.
       if (wasCurrent) {

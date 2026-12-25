@@ -1281,6 +1281,49 @@ public class RequestTransactionProbe extends GhidraScript {
     savedComment(CodeUnit.PRE_COMMENT, "after-deletion-refusal");
   }
 
+  private void testDeletionError() throws Exception {
+    Class<?> type = session.getClass();
+    Method begin =
+        type.getDeclaredMethod("beginRequest", boolean.class, String.class, String.class);
+    Method delete = type.getDeclaredMethod("delete", DomainFile.class);
+    Method finish = type.getDeclaredMethod("finishRequest", boolean.class);
+    begin.setAccessible(true);
+    delete.setAccessible(true);
+    finish.setAccessible(true);
+    DomainFile file = real.getDomainFile();
+    var consumers = real.getConsumerList();
+    DomainFile target =
+        (DomainFile)
+            Proxy.newProxyInstance(
+                DomainFile.class.getClassLoader(),
+                new Class<?>[] {DomainFile.class},
+                (proxy, method, args) -> {
+                  if (method.getName().equals("delete"))
+                    throw new AssertionError("injected native deletion failure");
+                  return invoke(method, file, args);
+                });
+    begin.invoke(session, false, "program_delete", null);
+    Throwable deletionFailure = null;
+    try {
+      delete.invoke(session, target);
+    } catch (InvocationTargetException failure) {
+      deletionFailure = failure.getCause();
+    } finally {
+      finish.invoke(session, false);
+    }
+    check(
+        deletionFailure instanceof AssertionError,
+        "Native deletion failure was replaced: " + deletionFailure);
+    check(selected == real, "Failed deletion did not restore the selected Program");
+    check(
+        real.getConsumerList().size() == consumers.size()
+            && real.getConsumerList().containsAll(consumers),
+        "Deletion changed consumer ownership");
+    check(file.exists(), "Failed deletion removed the Program file");
+    success(command("comment_set", comment("after-deletion-failure", "PRE")));
+    savedComment(CodeUnit.PRE_COMMENT, "after-deletion-failure");
+  }
+
   private void testCancelledDeletionAfterSave() throws Exception {
     Class<?> type = session.getClass();
     Method begin =
@@ -1810,6 +1853,9 @@ public class RequestTransactionProbe extends GhidraScript {
           break;
         case "cancelled-delete-refusal":
           testCancelledDeletionRefusal();
+          break;
+        case "delete-error":
+          testDeletionError();
           break;
         case "cancelled-delete-save":
           testCancelledDeletionAfterSave();

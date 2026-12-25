@@ -7,6 +7,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Reopen the selected program when deleting it fails with a Java error, not only
+  with an exception.
 - Keep accepting clients after a connection accept failure. A failed final save
   previously left the bridge running with no listener, so commands hung.
 - Report a fatal Java error from a bridge command as itself after rolling the

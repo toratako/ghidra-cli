@@ -290,6 +290,12 @@ fn test_cancelled_deletion_refusal_restores_selection_and_preserves_consumers() 
 
 #[test]
 #[serial]
+fn test_deletion_error_restores_selection_and_preserves_consumers() {
+    run_transaction_probe("delete-error");
+}
+
+#[test]
+#[serial]
 fn test_cancellation_during_save_prevents_deletion_and_restores_selection() {
     run_transaction_probe("cancelled-delete-save");
 }
