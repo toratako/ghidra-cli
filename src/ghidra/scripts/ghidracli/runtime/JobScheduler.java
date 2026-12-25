@@ -19,6 +19,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.function.Supplier;
 
 final class JobScheduler {
   private static final int MAX_PROGRAM_QUEUE = 256;
@@ -52,6 +53,31 @@ final class JobScheduler {
 
   private record BridgeSnapshot(
       String programName, String programPath, String projectName, int programCount) {}
+
+  /** Answered off the program lane, so none of these may touch Ghidra state. */
+  private enum Control {
+    PING("ping"),
+    STATUS("status"),
+    BRIDGE_INFO("bridge_info"),
+    JOB_STATUS("job_status"),
+    JOB_CANCEL("job_cancel"),
+    JOB_RESULT("job_result"),
+    SHUTDOWN_WAIT("shutdown_wait");
+
+    private final String command;
+
+    Control(String command) {
+      this.command = command;
+    }
+
+    /** Null for a command that belongs to the program lane. */
+    static Control parse(String command) {
+      for (Control control : values()) {
+        if (control.command.equals(command)) return control;
+      }
+      return null;
+    }
+  }
 
   JobScheduler(ProgramSession session, CommandDispatcher commands) {
     this.session = session;
@@ -213,34 +239,12 @@ final class JobScheduler {
         return BridgeReply.immediate(errorResponse("Command required"));
       }
       String program = requestedProgram(req);
-      if (program != null
-          && (isControlCommand(command)
-              || "shutdown_wait".equals(command)
-              || "job_result".equals(command))) {
-        return BridgeReply.immediate(errorResponse("Control requests cannot select a program"));
-      }
-
-      // Wait outside the bounded program queue, without occupying a
-      // connection thread. Controls remain available throughout draining.
-      if ("shutdown_wait".equals(command)) {
-        return BridgeReply.pending(beginShutdown());
-      }
-
-      if ("job_result".equals(command)) {
-        String id = jobId(args);
-        // Lookup/decoding and socket writes use the bounded response pool.
-        return BridgeReply.deferred(() -> handleJobResult(id));
-      }
-
-      if ("job_cancel".equals(command)) {
-        return BridgeReply.immediate(handleJobCancel(args));
-      }
-
-      if (isControlCommand(command)) {
-        synchronized (lifecycleLock) {
-          results.expire(System.currentTimeMillis());
-          return BridgeReply.immediate(handleControlCommand(command, args));
+      Control control = Control.parse(command);
+      if (control != null) {
+        if (program != null) {
+          return BridgeReply.immediate(errorResponse("Control requests cannot select a program"));
         }
+        return handleControl(control, args);
       }
 
       JobRecord record = new JobRecord(jobId(req), command);
@@ -271,6 +275,31 @@ final class JobScheduler {
     } catch (Error e) {
       if (JsonProtocol.isFatalError(e)) throw e;
       return BridgeReply.immediate(errorResponse(JsonProtocol.errorMessage(e)));
+    }
+  }
+
+  private BridgeReply handleControl(Control control, JsonObject args) {
+    return switch (control) {
+      case PING -> report(this::handlePing);
+      case STATUS -> report(this::handleStatus);
+      case BRIDGE_INFO -> report(this::handleBridgeInfo);
+      case JOB_STATUS -> report(() -> handleJobStatus(args));
+      case JOB_CANCEL -> BridgeReply.immediate(handleJobCancel(args));
+      case JOB_RESULT -> {
+        String id = jobId(args);
+        // Lookup/decoding and socket writes use the bounded response pool.
+        yield BridgeReply.deferred(() -> handleJobResult(id));
+      }
+      // Wait outside the bounded program queue, without occupying a
+      // connection thread. Controls remain available throughout draining.
+      case SHUTDOWN_WAIT -> BridgeReply.pending(beginShutdown());
+    };
+  }
+
+  private BridgeReply report(Supplier<JsonObject> body) {
+    synchronized (lifecycleLock) {
+      results.expire(System.currentTimeMillis());
+      return BridgeReply.immediate(successResponse(body.get()));
     }
   }
 
@@ -333,34 +362,6 @@ final class JobScheduler {
     // The byte array is immutable; eviction may drop the cache reference while we read it.
     result.add("response", JsonParser.parseString(new String(body, StandardCharsets.UTF_8)));
     return successResponse(result);
-  }
-
-  private boolean isControlCommand(String command) {
-    switch (command) {
-      case "ping":
-      case "status":
-      case "bridge_info":
-      case "job_status":
-      case "job_cancel":
-        return true;
-      default:
-        return false;
-    }
-  }
-
-  private JsonObject handleControlCommand(String command, JsonObject args) {
-    switch (command) {
-      case "ping":
-        return successResponse(handlePing());
-      case "status":
-        return successResponse(handleStatus());
-      case "bridge_info":
-        return successResponse(handleBridgeInfo());
-      case "job_status":
-        return successResponse(handleJobStatus(args));
-      default:
-        return errorResponse("Unknown control command: " + command);
-    }
   }
 
   private JsonObject handlePing() {
