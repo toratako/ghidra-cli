@@ -21,6 +21,13 @@ import java.util.Map;
 
 /** Exact, global-rooted paths for the local namespace/class hierarchy. */
 final class NamespaceSupport {
+  /** A symbol chosen for deletion: the identity to verify and the row its receipt reports. */
+  record Selected(long id, SymbolType type, JsonObject snapshot) {
+    static Selected of(Symbol symbol, JsonObject snapshot) {
+      return new Selected(symbol.getID(), symbol.getSymbolType(), snapshot);
+    }
+  }
+
   private final ProgramSession session;
 
   NamespaceSupport(ProgramSession session) {

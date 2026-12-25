@@ -26,6 +26,7 @@ import ghidracli.query.AddressCodec;
 import ghidracli.query.AddressResolver;
 import ghidracli.query.ListQuery;
 import ghidracli.session.ProgramSession;
+import ghidracli.symbol.NamespaceSupport.Selected;
 import ghidracli.types.TypeSummary;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -267,6 +268,8 @@ public final class SymbolCommands {
               ? session.program().getGlobalNamespace()
               : new NamespaceSupport(session).resolve(path);
       JsonObject before = symbolToJson(symbol);
+      long symbolId = symbol.getID();
+      String name = symbol.getName();
       boolean changed = !symbol.getParentNamespace().equals(destination);
       // Ghidra permits duplicate labels at different addresses. Moving a named
       // symbol must not silently introduce another same-name destination member.
@@ -289,8 +292,8 @@ public final class SymbolCommands {
       if (changed) symbol.setNamespace(destination);
       if (symbol.isDeleted()
           || !symbol.getParentNamespace().equals(destination)
-          || !symbol.getName().equals(before.get("name").getAsString())
-          || !Long.toString(symbol.getID()).equals(before.get("id").getAsString())) {
+          || !symbol.getName().equals(name)
+          || symbol.getID() != symbolId) {
         throw new IllegalStateException(
             "Ghidra did not preserve the symbol identity while moving it");
       }
@@ -347,8 +350,9 @@ public final class SymbolCommands {
       JsonObject before = symbolToJson(symbol);
       Symbol previousPrimary = table.getPrimarySymbol(symbol.getAddress());
       JsonObject previous = previousPrimary == null ? null : symbolToJson(previousPrimary);
+      boolean wasPrimary = symbol.isPrimary();
       boolean changed = symbol.setPrimary();
-      if (!symbol.isPrimary() || (!changed && !before.get("is_primary").getAsBoolean())) {
+      if (!symbol.isPrimary() || (!changed && !wasPrimary)) {
         throw new IllegalStateException("Ghidra refused to make the label primary");
       }
       JsonObject result = new JsonObject();
@@ -381,13 +385,13 @@ public final class SymbolCommands {
               "Library contains external imports; delete them before deleting the library");
         }
       }
-      List<JsonObject> selected = new ArrayList<>();
+      List<Selected> selected = new ArrayList<>();
       JsonArray deleted = new JsonArray();
       JsonArray failed = new JsonArray();
       JsonArray notAttempted = new JsonArray();
       for (Symbol symbol : toDelete) {
         JsonObject snapshot = symbolToJson(symbol);
-        selected.add(snapshot);
+        selected.add(Selected.of(symbol, snapshot));
         if (symbol.isDynamic()) {
           failed.add(
               deletionFailureTarget(
@@ -401,20 +405,22 @@ public final class SymbolCommands {
       if (failed.size() != 0) throw deletionFailure(name, deleted, failed, notAttempted);
       notAttempted = new JsonArray();
 
-      for (int i = 0; i < toDelete.size(); i++) {
+      for (int i = 0; i < selected.size(); i++) {
+        Selected target = selected.get(i);
         try {
           session.monitor().checkCancelled();
           // Earlier selected functions can delete their children and
           // referring thunks. Use the detached identity, never stale
           // symbol metadata, and retain every selected deletion receipt.
-          Symbol current =
-              symbolTable.getSymbol(Long.parseLong(selected.get(i).get("id").getAsString()));
+          Symbol current = symbolTable.getSymbol(target.id());
           if (current != null && !current.delete())
             throw new IllegalStateException("Ghidra refused to delete symbol");
-          deleted.add(selected.get(i));
+          deleted.add(target.snapshot());
         } catch (Exception e) {
-          failed.add(deletionFailureTarget(selected.get(i), JsonProtocol.errorMessage(e)));
-          for (int j = i + 1; j < selected.size(); j++) notAttempted.add(selected.get(j));
+          failed.add(deletionFailureTarget(target.snapshot(), JsonProtocol.errorMessage(e)));
+          for (Selected rest : selected.subList(i + 1, selected.size())) {
+            notAttempted.add(rest.snapshot());
+          }
           throw deletionFailure(name, deleted, failed, notAttempted);
         }
       }

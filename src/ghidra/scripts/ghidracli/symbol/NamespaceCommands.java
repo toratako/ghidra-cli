@@ -20,6 +20,7 @@ import ghidracli.protocol.JsonProtocol;
 import ghidracli.query.AddressCodec;
 import ghidracli.query.AddressResolver;
 import ghidracli.session.ProgramSession;
+import ghidracli.symbol.NamespaceSupport.Selected;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -124,6 +125,7 @@ public final class NamespaceCommands {
         NamespaceSupport.validateName(name);
       }
       JsonObject before = NamespaceSupport.toJson(target);
+      long id = target.getID();
       boolean changed =
           !target.getName().equals(name) || target.getParentNamespace().getID() != parent.getID();
       JsonArray functionChanges = new JsonArray();
@@ -137,11 +139,12 @@ public final class NamespaceCommands {
         else target.getSymbol().setName(name, SourceType.USER_DEFINED);
         session.monitor().checkCancelled();
         SymbolTable table = session.program().getSymbolTable();
-        for (long id : ids) {
+        for (long member : ids) {
           session.monitor().checkCancelled();
-          Symbol preserved = table.getSymbol(id);
+          Symbol preserved = table.getSymbol(member);
           if (preserved == null || preserved.isDeleted()) {
-            throw new IllegalStateException("Ghidra did not preserve descendant symbol ID " + id);
+            throw new IllegalStateException(
+                "Ghidra did not preserve descendant symbol ID " + member);
           }
         }
         for (Map.Entry<Long, JsonObject> entry : functionsBefore.entrySet()) {
@@ -163,7 +166,7 @@ public final class NamespaceCommands {
       if (target.getSymbol().isDeleted()
           || !target.getName().equals(name)
           || target.getParentNamespace().getID() != parent.getID()
-          || !Long.toString(target.getID()).equals(before.get("id").getAsString())) {
+          || target.getID() != id) {
         throw new IllegalStateException(
             "Ghidra did not retain the requested namespace identity and path");
       }
@@ -192,17 +195,16 @@ public final class NamespaceCommands {
             "Namespace is not empty; use --recursive to delete its descendants", detail);
       }
       checkOutsideThunks(members);
+      List<Selected> selection = new ArrayList<>();
       JsonArray deleted = new JsonArray();
       JsonObject counts = new JsonObject();
-      Set<Long> functionIds = new HashSet<>();
-      Set<Long> namespaceIds = new HashSet<>();
       for (Symbol member : members) {
         session.monitor().checkCancelled();
-        deleted.add(deletionSnapshot(member));
-        String type = member.getSymbolType().toString();
+        Selected row = Selected.of(member, deletionSnapshot(member));
+        selection.add(row);
+        deleted.add(row.snapshot());
+        String type = row.type().toString();
         counts.addProperty(type, counts.has(type) ? counts.get(type).getAsInt() + 1 : 1);
-        if (member.getSymbolType() == SymbolType.FUNCTION) functionIds.add(member.getID());
-        if (member.getSymbolType().isNamespace()) namespaceIds.add(member.getID());
       }
       // Native parent deletion suppresses recreation of child function labels.
       // Its child deletes can return false even after successful removal, so
@@ -210,20 +212,20 @@ public final class NamespaceCommands {
       if (!target.getSymbol().delete())
         throw new IllegalStateException("Ghidra refused to delete namespace");
       SymbolTable table = session.program().getSymbolTable();
-      for (var element : deleted) {
+      for (Selected member : selection) {
         session.monitor().checkCancelled();
-        long id = Long.parseLong(element.getAsJsonObject().get("id").getAsString());
+        long id = member.id();
         Symbol remaining = table.getSymbol(id);
         if (remaining != null && !remaining.isDeleted()) {
           throw new IllegalStateException("Ghidra did not delete descendant symbol " + id);
         }
-        if (functionIds.contains(id)
+        if (member.type() == SymbolType.FUNCTION
             && session.program().getFunctionManager().getFunction(id) != null) {
           throw new IllegalStateException("Ghidra did not delete descendant function " + id);
         }
         // Cascading function/thunk deletion may recreate labels. An ID
         // check alone would miss a new symbol left under a deleted parent.
-        if (namespaceIds.contains(id) && table.getSymbols(id).hasNext()) {
+        if (member.type().isNamespace() && table.getSymbols(id).hasNext()) {
           throw new IllegalStateException("Ghidra left symbols under deleted namespace " + id);
         }
       }
