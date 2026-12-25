@@ -153,14 +153,16 @@ and status counts exclude archives while recognizing linked Programs.
 The entry script calls its inherited `end(true)` before serving requests to end
 the transaction created by `GhidraScript.executeNormal()`. Never end an unknown
 transaction ID or leave the script's transaction ID tied to a switched program.
-`CommandDispatcher` wraps every program request, including analysis/scripts, in
-a `ProgramSession` request boundary. Ordinary requests are atomic by default,
-including future commands: failure, cancellation, or a native transaction abort
-rolls back the whole request. Successful requests end their transaction and save
-before replying. Earlier requests remain intact; unchanged databases are not
-written. Ordinary handlers never start/end transactions or save. They report
-native false returns and cancellation as failures so the shared boundary can
-roll back compound edits such as clearing before redisassembly.
+`CommandDispatcher` holds one table that gives each command its handler and its
+boundary (none, atomic, or non-atomic). Every program request, including
+analysis/scripts, runs inside a `ProgramSession` request boundary. Ordinary
+commands are registered atomic: failure, cancellation, or a native transaction
+abort rolls back the whole request. Unknown names get the atomic boundary.
+Successful requests end their transaction and save before replying. Earlier
+requests remain intact; unchanged databases are not written. Ordinary handlers
+never start/end transactions or save. They report native false returns and
+cancellation as failures so the shared boundary can roll back compound edits
+such as clearing before redisassembly.
 
 The explicit non-atomic exceptions are `analysis_run`, `script_run`, `import`,
 `program_export`, `type_export_gdt`, `open_program`, `program_close`, `program_save`, and
@@ -174,8 +176,8 @@ rolled back, and explicit saves cannot flush earlier pending edits through an
 aborted request. A successful handler response later rolled back is retained
 under `detail.command_response`, including script output.
 
-`type_archive_list` reads an external file on the same script lane without a
-Program request boundary. It neither selects nor saves the current Program.
+`type_archive_list`, the only command without a boundary, reads an external file
+on the same script lane. It neither selects nor saves the current Program.
 GDT export flushes the Program through `ProgramSession` before the handler runs;
 a save failure therefore cannot publish an archive.
 

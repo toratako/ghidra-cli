@@ -356,8 +356,8 @@ public class CheckDormantMutationPreviewFailures extends GhidraScript {
     int previousSaves = saveCalls;
     session
         .getClass()
-        .getMethod("beginRequest", String.class)
-        .invoke(session, "type_set_description");
+        .getMethod("beginRequest", boolean.class, String.class, String.class)
+        .invoke(session, true, "type_set_description", null);
     Throwable failure = null;
     JsonObject response = null;
     Object outcome = null;
@@ -414,8 +414,8 @@ public class CheckDormantMutationPreviewFailures extends GhidraScript {
     mutationCalls = 0;
     session
         .getClass()
-        .getMethod("beginRequest", String.class)
-        .invoke(session, "type_set_description");
+        .getMethod("beginRequest", boolean.class, String.class, String.class)
+        .invoke(session, true, "type_set_description", null);
     JsonObject receipt = invokePreview("success");
     check(
         receipt.get("invocation").getAsInt() == 2 && mutationCalls == 2,

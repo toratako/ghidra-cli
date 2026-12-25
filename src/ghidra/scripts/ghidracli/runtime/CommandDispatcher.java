@@ -58,54 +58,32 @@ import ghidracli.types.TypeMutationPreview;
 import ghidracli.types.TypeResizeCommands;
 import ghidracli.types.TypeResolver;
 import ghidracli.types.TypeUsesCommands;
+import java.util.HashMap;
+import java.util.Map;
 
 final class CommandDispatcher {
+  /** What a command's request does around its handler. */
+  private enum Boundary {
+    /** Only reads an external file: no Program is selected, transacted, or saved. */
+    NONE,
+    /** Failure, cancellation, or a native abort rolls back the whole request. */
+    ATOMIC,
+    /** Analysis, script, project, or filesystem effects can outlive failure or cancellation. */
+    NON_ATOMIC
+  }
+
+  private interface Handler {
+    JsonObject handle(JsonObject args) throws Exception;
+  }
+
+  /** {@code reportsCompletion}: the response states whether the command completed and saved. */
+  private record Command(Boundary boundary, Handler handler, boolean reportsCompletion) {}
+
+  /** Unknown names run inside an atomic request too, so their error carries its receipt. */
+  private static final Command UNKNOWN = new Command(Boundary.ATOMIC, args -> null, false);
+
   private final ProgramSession session;
-  private final FunctionCommands functionCommands;
-  private final ProgramCommands programCommands;
-  private final ProgramContextCommands programContextCommands;
-  private final ProgramRebaseCommands programRebaseCommands;
-  private final ProgramExportCommands programExportCommands;
-  private final ListingCommands listingCommands;
-  private final XrefCommands xrefCommands;
-  private final SearchCommands searchCommands;
-  private final AddressTableSearch addressTableSearch;
-  private final FunctionCandidateSearch functionCandidateSearch;
-  private final VtableCommands vtableCommands;
-  private final VirtualCallersCommands virtualCallersCommands;
-  private final SymbolCommands symbolCommands;
-  private final NamespaceCommands namespaceCommands;
-  private final EquateCommands equateCommands;
-  private final TypeCommands typeCommands;
-  private final TypeUsesCommands typeUsesCommands;
-  private final SemanticTypeUsesCommands semanticTypeUsesCommands;
-  private final TypeDefinitionCommands typeDefinitionCommands;
-  private final TypeResizeCommands typeResizeCommands;
-  private final TypeMutationPreview typeMutationPreview;
-  private final BitFieldCommands bitFieldCommands;
-  private final TagCommands tagCommands;
-  private final PcodeCommands pcodeCommands;
-  private final AnalysisCommands analysisCommands;
-  private final CommentCommands commentCommands;
-  private final BookmarkCommands bookmarkCommands;
-  private final GraphCommands graphCommands;
-  private final InstructionCfg instructionCfg;
-  private final MemoryCommands memoryCommands;
-  private final MemoryInfoCommands memoryInfoCommands;
-  private final FileMappingCommands fileMappingCommands;
-  private final MemoryBlockCommands memoryBlockCommands;
-  private final DataCommands dataCommands;
-  private final ScriptCommands scriptCommands;
-  private final DecompileCommands decompileCommands;
-  private final FunctionSignatureCommands functionSignatureCommands;
-  private final FunctionCallSignatureCommands functionCallSignatureCommands;
-  private final FunctionBodyCommands functionBodyCommands;
-  private final FunctionThunkCommands functionThunkCommands;
-  private final FunctionVariableCommands functionVariableCommands;
-  private final StructureInferenceCommands structureInferenceCommands;
-  private final ListingFlowCommands listingFlowCommands;
-  private final TypeImportCommands typeImportCommands;
-  private final TypeArchiveCommands typeArchiveCommands;
+  private final Map<String, Command> commands = new HashMap<>();
 
   CommandDispatcher(ProgramSession session) {
     this.session = session;
@@ -114,392 +92,272 @@ final class CommandDispatcher {
     FunctionQueries functionQueries = new FunctionQueries(session, addressResolver);
     StringQueries stringQueries = new StringQueries(session);
     InstructionListing instructions = new InstructionListing(session);
-    functionCommands =
+    var functionCommands =
         new FunctionCommands(session, addressResolver, functionQueries, instructions);
-    decompileCommands = new DecompileCommands(session, functionQueries);
-    functionSignatureCommands =
+    var decompileCommands = new DecompileCommands(session, functionQueries);
+    var functionSignatureCommands =
         new FunctionSignatureCommands(session, functionQueries, typeResolver);
-    functionCallSignatureCommands = new FunctionCallSignatureCommands(session, functionQueries);
-    functionBodyCommands = new FunctionBodyCommands(session, functionQueries);
-    functionThunkCommands = new FunctionThunkCommands(session, functionQueries);
-    functionVariableCommands = new FunctionVariableCommands(session, functionQueries, typeResolver);
-    structureInferenceCommands = new StructureInferenceCommands(session, functionQueries);
-    listingFlowCommands = new ListingFlowCommands(session);
-    typeImportCommands = new TypeImportCommands(session);
-    typeArchiveCommands = new TypeArchiveCommands(session);
-    programCommands = new ProgramCommands(session, stringQueries);
-    programContextCommands = new ProgramContextCommands(session);
-    programRebaseCommands = new ProgramRebaseCommands(session);
-    programExportCommands = new ProgramExportCommands(session);
-    listingCommands =
+    var functionCallSignatureCommands = new FunctionCallSignatureCommands(session, functionQueries);
+    var functionBodyCommands = new FunctionBodyCommands(session, functionQueries);
+    var functionThunkCommands = new FunctionThunkCommands(session, functionQueries);
+    var functionVariableCommands =
+        new FunctionVariableCommands(session, functionQueries, typeResolver);
+    var structureInferenceCommands = new StructureInferenceCommands(session, functionQueries);
+    var listingFlowCommands = new ListingFlowCommands(session);
+    var typeImportCommands = new TypeImportCommands(session);
+    var typeArchiveCommands = new TypeArchiveCommands(session);
+    var programCommands = new ProgramCommands(session, stringQueries);
+    var programContextCommands = new ProgramContextCommands(session);
+    var programRebaseCommands = new ProgramRebaseCommands(session);
+    var programExportCommands = new ProgramExportCommands(session);
+    var listingCommands =
         new ListingCommands(session, addressResolver, stringQueries, instructions, typeResolver);
-    xrefCommands = new XrefCommands(session, addressResolver, functionQueries);
-    searchCommands = new SearchCommands(session, addressResolver, stringQueries);
-    addressTableSearch = new AddressTableSearch(session, addressResolver);
-    functionCandidateSearch = new FunctionCandidateSearch(session, addressResolver);
-    vtableCommands = new VtableCommands(session, addressResolver);
-    virtualCallersCommands = new VirtualCallersCommands(session, addressResolver, functionQueries);
-    symbolCommands = new SymbolCommands(session);
-    namespaceCommands = new NamespaceCommands(session);
-    equateCommands = new EquateCommands(session);
-    typeCommands = new TypeCommands(session, typeResolver);
-    typeUsesCommands = new TypeUsesCommands(session, typeResolver);
-    semanticTypeUsesCommands = new SemanticTypeUsesCommands(session, typeResolver, functionQueries);
-    typeDefinitionCommands = new TypeDefinitionCommands(session, typeResolver);
-    typeResizeCommands = new TypeResizeCommands(session, typeResolver);
-    typeMutationPreview = new TypeMutationPreview(session);
-    bitFieldCommands = new BitFieldCommands(session, typeResolver);
-    tagCommands = new TagCommands(session, functionQueries);
-    pcodeCommands = new PcodeCommands(session, addressResolver, functionQueries);
-    analysisCommands = new AnalysisCommands(session);
-    commentCommands = new CommentCommands(session);
-    bookmarkCommands = new BookmarkCommands(session);
-    graphCommands = new GraphCommands(session, functionQueries);
-    instructionCfg = new InstructionCfg(session, functionQueries);
-    memoryCommands = new MemoryCommands(session, addressResolver);
-    memoryInfoCommands = new MemoryInfoCommands(session, addressResolver);
-    fileMappingCommands = new FileMappingCommands(session);
-    memoryBlockCommands = new MemoryBlockCommands(session);
-    dataCommands = new DataCommands(session, addressResolver);
-    scriptCommands = new ScriptCommands(session);
+    var xrefCommands = new XrefCommands(session, addressResolver, functionQueries);
+    var searchCommands = new SearchCommands(session, addressResolver, stringQueries);
+    var addressTableSearch = new AddressTableSearch(session, addressResolver);
+    var functionCandidateSearch = new FunctionCandidateSearch(session, addressResolver);
+    var vtableCommands = new VtableCommands(session, addressResolver);
+    var virtualCallersCommands =
+        new VirtualCallersCommands(session, addressResolver, functionQueries);
+    var symbolCommands = new SymbolCommands(session);
+    var namespaceCommands = new NamespaceCommands(session);
+    var equateCommands = new EquateCommands(session);
+    var typeCommands = new TypeCommands(session, typeResolver);
+    var typeUsesCommands = new TypeUsesCommands(session, typeResolver);
+    var semanticTypeUsesCommands =
+        new SemanticTypeUsesCommands(session, typeResolver, functionQueries);
+    var typeDefinitionCommands = new TypeDefinitionCommands(session, typeResolver);
+    var typeResizeCommands = new TypeResizeCommands(session, typeResolver);
+    var typeMutationPreview = new TypeMutationPreview(session);
+    var bitFieldCommands = new BitFieldCommands(session, typeResolver);
+    var tagCommands = new TagCommands(session, functionQueries);
+    var pcodeCommands = new PcodeCommands(session, addressResolver, functionQueries);
+    var analysisCommands = new AnalysisCommands(session);
+    var commentCommands = new CommentCommands(session);
+    var bookmarkCommands = new BookmarkCommands(session);
+    var graphCommands = new GraphCommands(session, functionQueries);
+    var instructionCfg = new InstructionCfg(session, functionQueries);
+    var memoryCommands = new MemoryCommands(session, addressResolver);
+    var memoryInfoCommands = new MemoryInfoCommands(session, addressResolver);
+    var fileMappingCommands = new FileMappingCommands(session);
+    var memoryBlockCommands = new MemoryBlockCommands(session);
+    var dataCommands = new DataCommands(session, addressResolver);
+    var scriptCommands = new ScriptCommands(session);
+
+    atomic("program_info", args -> programCommands.handleProgramInfo());
+    atomic("program_context_list", programContextCommands::handleList);
+    atomic("program_context_get", programContextCommands::handleGet);
+    atomic("program_context_set", programContextCommands::handleSet);
+    atomic("program_context_clear", programContextCommands::handleClear);
+    atomic("program_rebase", programRebaseCommands::handleRebase);
+    atomic("program_list_relocations", args -> programCommands.handleListRelocations());
+    atomic(
+        "program_list_calling_conventions", args -> programCommands.handleListCallingConventions());
+    atomic("program_list_registers", args -> programCommands.handleListRegisters());
+    atomic("list_functions", functionCommands::handleListFunctions);
+    atomic("get_function", functionCommands::handleGetFunction);
+    atomic("function_disasm", functionCommands::handleFunctionDisasm);
+    atomic("rename_function", functionCommands::handleRenameFunction);
+    atomic("create_function", functionCommands::handleCreateFunction);
+    atomic("delete_function", functionCommands::handleDeleteFunction);
+    atomic("decompile", decompileCommands::handleDecompile);
+    atomic("list_strings", listingCommands::handleListStrings);
+    atomic("symbol_externals", symbolCommands::handleSymbolExternals);
+    atomic("symbol_entry_points", symbolCommands::handleSymbolEntryPoints);
+    atomic("memory_block_list", args -> memoryInfoCommands.handleMemoryBlockList());
+    atomic("memory_info", memoryInfoCommands::handleInfo);
+    atomic("memory_file_mappings", fileMappingCommands::handleFileMappings);
+    atomic("memory_block_create", memoryBlockCommands::handleCreate);
+    atomic("memory_block_set", memoryBlockCommands::handleSet);
+    atomic("memory_block_move", memoryBlockCommands::handleMove);
+    atomic("memory_block_delete", memoryBlockCommands::handleDelete);
+    atomic("data_list", dataCommands::handleList);
+    atomic("data_read", dataCommands::handleRead);
+    atomic("xrefs_to", xrefCommands::handleXrefsTo);
+    atomic("xrefs_from", xrefCommands::handleXrefsFrom);
+    atomic("xref_create_memory", xrefCommands::handleCreateMemory);
+    atomic("xref_delete", xrefCommands::handleDelete);
+    atomic("xref_set_primary", xrefCommands::handleSetPrimary);
+    nonAtomic("import", programCommands::handleImport);
+    register("analysis_run", new Command(Boundary.NON_ATOMIC, analysisCommands::handleRun, true));
+    atomic("list_programs", args -> programCommands.handleListPrograms());
+    nonAtomic("open_program", programCommands::handleOpenProgram);
+    nonAtomic("program_close", args -> programCommands.handleProgramClose());
+    nonAtomic("program_save", args -> programCommands.handleProgramSave());
+    nonAtomic("program_delete", programCommands::handleProgramDelete);
+    nonAtomic("program_export", programExportCommands::handleProgramExport);
+    // Find commands
+    atomic("find_string", searchCommands::handleFindString);
+    atomic("find_text", searchCommands::handleFindText);
+    atomic("string_refs", searchCommands::handleStringRefs);
+    atomic("find_bytes", searchCommands::handleFindBytes);
+    atomic("find_bytes_regex", searchCommands::handleFindBytesRegex);
+    atomic("find_instruction", searchCommands::handleFindInstruction);
+    atomic("find_constant", searchCommands::handleFindConstant);
+    // Symbol commands
+    atomic("symbol_list", symbolCommands::handleSymbolList);
+    atomic("symbol_get", symbolCommands::handleSymbolGet);
+    atomic("symbol_get_by_name", symbolCommands::handleSymbolGetByName);
+    atomic("symbol_create_label", symbolCommands::handleSymbolCreateLabel);
+    atomic("symbol_delete", symbolCommands::handleSymbolDelete);
+    atomic("symbol_rename", symbolCommands::handleSymbolRename);
+    atomic("symbol_set_namespace", symbolCommands::handleSetNamespace);
+    atomic("symbol_set_primary", symbolCommands::handleSetPrimary);
+    atomic("namespace_list", namespaceCommands::handleList);
+    atomic("namespace_get", namespaceCommands::handleGet);
+    atomic("namespace_create", namespaceCommands::handleCreate);
+    atomic("namespace_rename", namespaceCommands::handleRename);
+    atomic("namespace_move", namespaceCommands::handleMove);
+    atomic("namespace_delete", namespaceCommands::handleDelete);
+    // Equate definitions and operand associations
+    atomic("equate_list", equateCommands::handleList);
+    atomic("equate_get", equateCommands::handleGet);
+    atomic("equate_create", equateCommands::handleCreate);
+    atomic("equate_attach", equateCommands::handleAttach);
+    atomic("equate_detach", equateCommands::handleDetach);
+    atomic("equate_delete", equateCommands::handleDelete);
+    // Type commands
+    atomic("type_list", typeCommands::handleTypeList);
+    atomic("type_get", typeCommands::handleTypeGet);
+    atomic(
+        "type_uses",
+        args ->
+            "variable".equals(JsonProtocol.getArgString(args, "kind"))
+                ? semanticTypeUsesCommands.handleVariables(args)
+                : typeUsesCommands.handleUses(args));
+    atomic("type_field_uses", semanticTypeUsesCommands::handleFields);
+    atomic("type_clone", typeDefinitionCommands::handleClone);
+    atomic("type_set_description", typeDefinitionCommands::handleSetDescription);
+    atomic("type_move", typeDefinitionCommands::handleMove);
+    atomic(
+        "type_resize",
+        args -> typeMutationPreview.execute(() -> typeResizeCommands.handleResize(args)));
+    atomic("type_category_list", typeDefinitionCommands::handleCategoryList);
+    atomic("type_category_create", typeDefinitionCommands::handleCategoryCreate);
+    atomic("type_category_delete", typeDefinitionCommands::handleCategoryDelete);
+    atomic("type_create", typeCommands::handleTypeCreate);
+    atomic(
+        "type_import_c",
+        args -> typeMutationPreview.execute(() -> typeImportCommands.handleTypeImportC(args)));
+    register(
+        "type_archive_list", new Command(Boundary.NONE, typeArchiveCommands::handleList, false));
+    atomic("type_gdt_candidates", typeArchiveCommands::handleCandidates);
+    atomic("type_import_gdt", typeArchiveCommands::handleImport);
+    nonAtomic(
+        "type_export_gdt",
+        args -> {
+          // External publication must follow successful Program saving;
+          // its files cannot be undone by a Program transaction.
+          session.save();
+          return typeArchiveCommands.handleExport(args);
+        });
+    atomic("type_delete", typeCommands::handleTypeDelete);
+    atomic("type_rename", typeCommands::handleTypeRename);
+    atomic("type_create_enum", typeCommands::handleTypeCreateEnum);
+    atomic("type_create_union", typeCommands::handleTypeCreateUnion);
+    atomic("type_enum_member_delete", typeCommands::handleTypeEnumMemberDelete);
+    atomic("type_typedef", typeCommands::handleTypeTypedef);
+    atomic(
+        "type_field_append",
+        args -> typeMutationPreview.execute(() -> typeCommands.handleTypeFieldAppend(args)));
+    atomic(
+        "type_field_create_bitfield",
+        args -> typeMutationPreview.execute(() -> bitFieldCommands.handleCreate(args)));
+    atomic(
+        "type_field_set",
+        args -> typeMutationPreview.execute(() -> typeCommands.handleTypeFieldSet(args)));
+    atomic("type_field_clear", typeCommands::handleTypeFieldClear);
+    atomic(
+        "type_field_delete",
+        args -> typeMutationPreview.execute(() -> typeCommands.handleTypeFieldDelete(args)));
+    // Tag commands
+    atomic("tag_list", tagCommands::handleTagList);
+    atomic("tag_get", tagCommands::handleTagGet);
+    atomic("tag_create", tagCommands::handleTagCreate);
+    atomic("tag_delete", tagCommands::handleTagDelete);
+    atomic("tag_rename", tagCommands::handleTagRename);
+    atomic("tag_set_comment", tagCommands::handleTagSetComment);
+    atomic("tag_attach", tagCommands::handleTagAttach);
+    atomic("tag_detach", tagCommands::handleTagDetach);
+    // Function signature commands
+    atomic("function_set_signature", functionSignatureCommands::handleFunctionSetSignature);
+    atomic("function_set_storage", functionSignatureCommands::handleFunctionSetStorage);
+    atomic("function_set_return_type", functionSignatureCommands::handleFunctionSetReturnType);
+    atomic(
+        "function_set_calling_convention",
+        functionSignatureCommands::handleFunctionSetCallingConvention);
+    atomic("function_set_stack_purge", functionSignatureCommands::handleFunctionSetStackPurge);
+    atomic("function_set_noreturn", functionSignatureCommands::handleFunctionSetNoReturn);
+    atomic("function_set_body", functionBodyCommands::handleSet);
+    atomic("function_set_thunk", functionThunkCommands::handleSet);
+    atomic("function_clear_thunk", functionThunkCommands::handleClear);
+    atomic("function_call_signature_get", functionCallSignatureCommands::handleGet);
+    atomic("function_call_signature_set", functionCallSignatureCommands::handleSet);
+    atomic("function_call_signature_clear", functionCallSignatureCommands::handleClear);
+    atomic("function_var_list", functionVariableCommands::handleFunctionVarList);
+    atomic("function_var_get", functionVariableCommands::handleFunctionVarGet);
+    atomic("function_var_set", functionVariableCommands::handleFunctionVarSet);
+    atomic("function_var_infer_struct", structureInferenceCommands::handleInfer);
+    atomic("listing_flow_get", listingFlowCommands::handleGet);
+    atomic("listing_flow_set", listingFlowCommands::handleSet);
+    atomic("listing_flow_clear", listingFlowCommands::handleClear);
+    // PCode commands
+    atomic("pcode_at", pcodeCommands::handlePcodeAt);
+    atomic("pcode_function", pcodeCommands::handlePcodeFunction);
+    // Analysis control
+    atomic("analysis_option_list", analysisCommands::handleOptionList);
+    atomic("analysis_option_get", analysisCommands::handleOptionGet);
+    atomic("analysis_option_set", analysisCommands::handleOptionSet);
+    // Comment commands
+    atomic("comment_list", commentCommands::handleCommentList);
+    atomic("comment_get", commentCommands::handleCommentGet);
+    atomic("comment_set", commentCommands::handleCommentSet);
+    atomic("comment_delete", commentCommands::handleCommentDelete);
+    // Bookmarks
+    atomic("bookmark_list", args -> bookmarkCommands.handleList());
+    atomic("bookmark_get", bookmarkCommands::handleGet);
+    atomic("bookmark_set", bookmarkCommands::handleSet);
+    atomic("bookmark_delete", bookmarkCommands::handleDelete);
+    // Graph commands
+    atomic("graph_calls", graphCommands::handleGraphCalls);
+    atomic("graph_cfg", instructionCfg::handle);
+    atomic("graph_callers", graphCommands::handleGraphCallers);
+    atomic("graph_callees", graphCommands::handleGraphCallees);
+    // Memory writes
+    atomic("memory_write", memoryCommands::handleMemoryWrite);
+    // Other commands
+    atomic("disasm", listingCommands::handleDisasm);
+    atomic("disasm_range", listingCommands::handleDisasmRange);
+    atomic("define_data", listingCommands::handleDefineData);
+    atomic("define_code", listingCommands::handleDefineCode);
+    atomic("clear_range", listingCommands::handleClearRange);
+    atomic("stats", args -> programCommands.handleStats());
+    // Script commands
+    nonAtomic("script_run", scriptCommands::handleScriptRun);
+    atomic("script_list", args -> scriptCommands.handleScriptList());
+    // Batch
+    atomic(
+        "batch",
+        args -> errorResult("Batch operations are handled by the CLI, not via bridge script"));
+    // Memory read
+    atomic("read_memory", memoryCommands::handleReadMemory);
+    atomic("vtable_read", vtableCommands::handleRead);
+    atomic("find_address_tables", addressTableSearch::handleFindAddressTables);
+    atomic("find_function_candidates", functionCandidateSearch::handleFindFunctionCandidates);
+    atomic("find_virtual_callers", virtualCallersCommands::handle);
   }
 
-  private JsonObject dispatchCommand(String command, JsonObject args) throws Exception {
-    if (command == null) return null;
-    switch (command) {
-      case "program_info":
-        return programCommands.handleProgramInfo();
-      case "program_context_list":
-        return programContextCommands.handleList(args);
-      case "program_context_get":
-        return programContextCommands.handleGet(args);
-      case "program_context_set":
-        return programContextCommands.handleSet(args);
-      case "program_context_clear":
-        return programContextCommands.handleClear(args);
-      case "program_rebase":
-        return programRebaseCommands.handleRebase(args);
-      case "program_list_relocations":
-        return programCommands.handleListRelocations();
-      case "program_list_calling_conventions":
-        return programCommands.handleListCallingConventions();
-      case "program_list_registers":
-        return programCommands.handleListRegisters();
-      case "list_functions":
-        return functionCommands.handleListFunctions(args);
-      case "get_function":
-        return functionCommands.handleGetFunction(args);
-      case "function_disasm":
-        return functionCommands.handleFunctionDisasm(args);
-      case "rename_function":
-        return functionCommands.handleRenameFunction(args);
-      case "create_function":
-        return functionCommands.handleCreateFunction(args);
-      case "delete_function":
-        return functionCommands.handleDeleteFunction(args);
-      case "decompile":
-        return decompileCommands.handleDecompile(args);
-      case "list_strings":
-        return listingCommands.handleListStrings(args);
-      case "symbol_externals":
-        return symbolCommands.handleSymbolExternals(args);
-      case "symbol_entry_points":
-        return symbolCommands.handleSymbolEntryPoints(args);
-      case "memory_block_list":
-        return memoryInfoCommands.handleMemoryBlockList();
-      case "memory_info":
-        return memoryInfoCommands.handleInfo(args);
-      case "memory_file_mappings":
-        return fileMappingCommands.handleFileMappings(args);
-      case "memory_block_create":
-        return memoryBlockCommands.handleCreate(args);
-      case "memory_block_set":
-        return memoryBlockCommands.handleSet(args);
-      case "memory_block_move":
-        return memoryBlockCommands.handleMove(args);
-      case "memory_block_delete":
-        return memoryBlockCommands.handleDelete(args);
-      case "data_list":
-        return dataCommands.handleList(args);
-      case "data_read":
-        return dataCommands.handleRead(args);
-      case "xrefs_to":
-        return xrefCommands.handleXrefsTo(args);
-      case "xrefs_from":
-        return xrefCommands.handleXrefsFrom(args);
-      case "xref_create_memory":
-        return xrefCommands.handleCreateMemory(args);
-      case "xref_delete":
-        return xrefCommands.handleDelete(args);
-      case "xref_set_primary":
-        return xrefCommands.handleSetPrimary(args);
-      case "import":
-        return programCommands.handleImport(args);
-      case "analysis_run":
-        return analysisCommands.handleRun(args);
-      case "list_programs":
-        return programCommands.handleListPrograms();
-      case "open_program":
-        return programCommands.handleOpenProgram(args);
-      case "program_close":
-        return programCommands.handleProgramClose();
-      case "program_save":
-        return programCommands.handleProgramSave();
-      case "program_delete":
-        return programCommands.handleProgramDelete(args);
-      case "program_export":
-        return programExportCommands.handleProgramExport(args);
-      // Find commands
-      case "find_string":
-        return searchCommands.handleFindString(args);
-      case "find_text":
-        return searchCommands.handleFindText(args);
-      case "string_refs":
-        return searchCommands.handleStringRefs(args);
-      case "find_bytes":
-        return searchCommands.handleFindBytes(args);
-      case "find_bytes_regex":
-        return searchCommands.handleFindBytesRegex(args);
-      case "find_instruction":
-        return searchCommands.handleFindInstruction(args);
-      case "find_constant":
-        return searchCommands.handleFindConstant(args);
-      // Symbol commands
-      case "symbol_list":
-        return symbolCommands.handleSymbolList(args);
-      case "symbol_get":
-        return symbolCommands.handleSymbolGet(args);
-      case "symbol_get_by_name":
-        return symbolCommands.handleSymbolGetByName(args);
-      case "symbol_create_label":
-        return symbolCommands.handleSymbolCreateLabel(args);
-      case "symbol_delete":
-        return symbolCommands.handleSymbolDelete(args);
-      case "symbol_rename":
-        return symbolCommands.handleSymbolRename(args);
-      case "symbol_set_namespace":
-        return symbolCommands.handleSetNamespace(args);
-      case "symbol_set_primary":
-        return symbolCommands.handleSetPrimary(args);
-      case "namespace_list":
-        return namespaceCommands.handleList(args);
-      case "namespace_get":
-        return namespaceCommands.handleGet(args);
-      case "namespace_create":
-        return namespaceCommands.handleCreate(args);
-      case "namespace_rename":
-        return namespaceCommands.handleRename(args);
-      case "namespace_move":
-        return namespaceCommands.handleMove(args);
-      case "namespace_delete":
-        return namespaceCommands.handleDelete(args);
-      // Equate definitions and operand associations
-      case "equate_list":
-        return equateCommands.handleList(args);
-      case "equate_get":
-        return equateCommands.handleGet(args);
-      case "equate_create":
-        return equateCommands.handleCreate(args);
-      case "equate_attach":
-        return equateCommands.handleAttach(args);
-      case "equate_detach":
-        return equateCommands.handleDetach(args);
-      case "equate_delete":
-        return equateCommands.handleDelete(args);
-      // Type commands
-      case "type_list":
-        return typeCommands.handleTypeList(args);
-      case "type_get":
-        return typeCommands.handleTypeGet(args);
-      case "type_uses":
-        return "variable".equals(JsonProtocol.getArgString(args, "kind"))
-            ? semanticTypeUsesCommands.handleVariables(args)
-            : typeUsesCommands.handleUses(args);
-      case "type_field_uses":
-        return semanticTypeUsesCommands.handleFields(args);
-      case "type_clone":
-        return typeDefinitionCommands.handleClone(args);
-      case "type_set_description":
-        return typeDefinitionCommands.handleSetDescription(args);
-      case "type_move":
-        return typeDefinitionCommands.handleMove(args);
-      case "type_resize":
-        return typeMutationPreview.execute(() -> typeResizeCommands.handleResize(args));
-      case "type_category_list":
-        return typeDefinitionCommands.handleCategoryList(args);
-      case "type_category_create":
-        return typeDefinitionCommands.handleCategoryCreate(args);
-      case "type_category_delete":
-        return typeDefinitionCommands.handleCategoryDelete(args);
-      case "type_create":
-        return typeCommands.handleTypeCreate(args);
-      case "type_import_c":
-        return typeMutationPreview.execute(() -> typeImportCommands.handleTypeImportC(args));
-      case "type_archive_list":
-        return typeArchiveCommands.handleList(args);
-      case "type_gdt_candidates":
-        return typeArchiveCommands.handleCandidates(args);
-      case "type_import_gdt":
-        return typeArchiveCommands.handleImport(args);
-      case "type_export_gdt":
-        // External publication must follow successful Program saving;
-        // its files cannot be undone by a Program transaction.
-        session.save();
-        return typeArchiveCommands.handleExport(args);
-      case "type_delete":
-        return typeCommands.handleTypeDelete(args);
-      case "type_rename":
-        return typeCommands.handleTypeRename(args);
-      case "type_create_enum":
-        return typeCommands.handleTypeCreateEnum(args);
-      case "type_create_union":
-        return typeCommands.handleTypeCreateUnion(args);
-      case "type_enum_member_delete":
-        return typeCommands.handleTypeEnumMemberDelete(args);
-      case "type_typedef":
-        return typeCommands.handleTypeTypedef(args);
-      case "type_field_append":
-        return typeMutationPreview.execute(() -> typeCommands.handleTypeFieldAppend(args));
-      case "type_field_create_bitfield":
-        return typeMutationPreview.execute(() -> bitFieldCommands.handleCreate(args));
-      case "type_field_set":
-        return typeMutationPreview.execute(() -> typeCommands.handleTypeFieldSet(args));
-      case "type_field_clear":
-        return typeCommands.handleTypeFieldClear(args);
-      case "type_field_delete":
-        return typeMutationPreview.execute(() -> typeCommands.handleTypeFieldDelete(args));
-      // Tag commands
-      case "tag_list":
-        return tagCommands.handleTagList(args);
-      case "tag_get":
-        return tagCommands.handleTagGet(args);
-      case "tag_create":
-        return tagCommands.handleTagCreate(args);
-      case "tag_delete":
-        return tagCommands.handleTagDelete(args);
-      case "tag_rename":
-        return tagCommands.handleTagRename(args);
-      case "tag_set_comment":
-        return tagCommands.handleTagSetComment(args);
-      case "tag_attach":
-        return tagCommands.handleTagAttach(args);
-      case "tag_detach":
-        return tagCommands.handleTagDetach(args);
-      // Function signature commands
-      case "function_set_signature":
-        return functionSignatureCommands.handleFunctionSetSignature(args);
-      case "function_set_storage":
-        return functionSignatureCommands.handleFunctionSetStorage(args);
-      case "function_set_return_type":
-        return functionSignatureCommands.handleFunctionSetReturnType(args);
-      case "function_set_calling_convention":
-        return functionSignatureCommands.handleFunctionSetCallingConvention(args);
-      case "function_set_stack_purge":
-        return functionSignatureCommands.handleFunctionSetStackPurge(args);
-      case "function_set_noreturn":
-        return functionSignatureCommands.handleFunctionSetNoReturn(args);
-      case "function_set_body":
-        return functionBodyCommands.handleSet(args);
-      case "function_set_thunk":
-        return functionThunkCommands.handleSet(args);
-      case "function_clear_thunk":
-        return functionThunkCommands.handleClear(args);
-      case "function_call_signature_get":
-        return functionCallSignatureCommands.handleGet(args);
-      case "function_call_signature_set":
-        return functionCallSignatureCommands.handleSet(args);
-      case "function_call_signature_clear":
-        return functionCallSignatureCommands.handleClear(args);
-      case "function_var_list":
-        return functionVariableCommands.handleFunctionVarList(args);
-      case "function_var_get":
-        return functionVariableCommands.handleFunctionVarGet(args);
-      case "function_var_set":
-        return functionVariableCommands.handleFunctionVarSet(args);
-      case "function_var_infer_struct":
-        return structureInferenceCommands.handleInfer(args);
-      case "listing_flow_get":
-        return listingFlowCommands.handleGet(args);
-      case "listing_flow_set":
-        return listingFlowCommands.handleSet(args);
-      case "listing_flow_clear":
-        return listingFlowCommands.handleClear(args);
-      // PCode commands
-      case "pcode_at":
-        return pcodeCommands.handlePcodeAt(args);
-      case "pcode_function":
-        return pcodeCommands.handlePcodeFunction(args);
-      // Analysis control
-      case "analysis_option_list":
-        return analysisCommands.handleOptionList(args);
-      case "analysis_option_get":
-        return analysisCommands.handleOptionGet(args);
-      case "analysis_option_set":
-        return analysisCommands.handleOptionSet(args);
-      // Comment commands
-      case "comment_list":
-        return commentCommands.handleCommentList(args);
-      case "comment_get":
-        return commentCommands.handleCommentGet(args);
-      case "comment_set":
-        return commentCommands.handleCommentSet(args);
-      case "comment_delete":
-        return commentCommands.handleCommentDelete(args);
-      // Bookmarks
-      case "bookmark_list":
-        return bookmarkCommands.handleList();
-      case "bookmark_get":
-        return bookmarkCommands.handleGet(args);
-      case "bookmark_set":
-        return bookmarkCommands.handleSet(args);
-      case "bookmark_delete":
-        return bookmarkCommands.handleDelete(args);
-      // Graph commands
-      case "graph_calls":
-        return graphCommands.handleGraphCalls(args);
-      case "graph_cfg":
-        return instructionCfg.handle(args);
-      case "graph_callers":
-        return graphCommands.handleGraphCallers(args);
-      case "graph_callees":
-        return graphCommands.handleGraphCallees(args);
-      // Memory writes
-      case "memory_write":
-        return memoryCommands.handleMemoryWrite(args);
-      // Other commands
-      case "disasm":
-        return listingCommands.handleDisasm(args);
-      case "disasm_range":
-        return listingCommands.handleDisasmRange(args);
-      case "define_data":
-        return listingCommands.handleDefineData(args);
-      case "define_code":
-        return listingCommands.handleDefineCode(args);
-      case "clear_range":
-        return listingCommands.handleClearRange(args);
-      case "stats":
-        return programCommands.handleStats();
-      // Script commands
-      case "script_run":
-        return scriptCommands.handleScriptRun(args);
-      case "script_list":
-        return scriptCommands.handleScriptList();
-      // Batch
-      case "batch":
-        return errorResult("Batch operations are handled by the CLI, not via bridge script");
-      // Memory read
-      case "read_memory":
-        return memoryCommands.handleReadMemory(args);
-      case "vtable_read":
-        return vtableCommands.handleRead(args);
-      case "find_address_tables":
-        return addressTableSearch.handleFindAddressTables(args);
-      case "find_function_candidates":
-        return functionCandidateSearch.handleFindFunctionCandidates(args);
-      case "find_virtual_callers":
-        return virtualCallersCommands.handle(args);
-      default:
-        return null;
+  private void atomic(String name, Handler handler) {
+    register(name, new Command(Boundary.ATOMIC, handler, false));
+  }
+
+  private void nonAtomic(String name, Handler handler) {
+    register(name, new Command(Boundary.NON_ATOMIC, handler, false));
+  }
+
+  private void register(String name, Command command) {
+    if (commands.put(name, command) != null) {
+      throw new IllegalStateException("Duplicate command: " + name);
     }
   }
 
@@ -508,12 +366,13 @@ final class CommandDispatcher {
   }
 
   JsonObject execute(String command, JsonObject args, String program) {
+    Command entry = commands.getOrDefault(command, UNKNOWN);
     // An archive listing owns no Program state, even if the bridge already
     // has a Program open with pending edits. Keep it on the script lane but
     // do not select, transact, or save that unrelated Program.
-    if ("type_archive_list".equals(command)) {
+    if (entry.boundary() == Boundary.NONE) {
       if (program != null) return errorResponse("Archive listing does not accept a Program target");
-      JsonObject response = executeCommand(command, args);
+      JsonObject response = executeCommand(command, entry.handler(), args);
       if (session.monitor().isCancelled()) {
         if ("success".equals(response.get("status").getAsString()))
           response = errorResponse("Command cancelled");
@@ -525,7 +384,7 @@ final class CommandDispatcher {
       return response;
     }
     try {
-      session.beginRequest(command, program);
+      session.beginRequest(entry.boundary() == Boundary.ATOMIC, command, program);
     } catch (ProgramSession.SaveFailure e) {
       // Selection failed before the command transaction began. Never finish or retry
       // the save of the previous program as though the handler had run.
@@ -541,7 +400,7 @@ final class CommandDispatcher {
       detail = savedChanges(detail);
       return errorResponse(JsonProtocol.errorMessage(e), detail);
     }
-    JsonObject response = executeCommand(command, args);
+    JsonObject response = executeCommand(command, entry.handler(), args);
     try {
       boolean successful = "success".equals(response.get("status").getAsString());
       ProgramSession.RequestOutcome outcome = session.finishRequest(successful);
@@ -553,7 +412,7 @@ final class CommandDispatcher {
                     ? "Command cancelled"
                     : "Ghidra aborted the command transaction");
         JsonObject detail = new JsonObject();
-        if ("analysis_run".equals(command)) {
+        if (entry.reportsCompletion()) {
           JsonObject receipt = commandResponse.getAsJsonObject("data");
           for (String field : new String[] {"mode", "program", "start", "end"}) {
             if (receipt.has(field)) detail.add(field, receipt.get(field));
@@ -566,7 +425,7 @@ final class CommandDispatcher {
       if ("error".equals(response.get("status").getAsString())) {
         JsonObject detail =
             response.has("detail") ? response.getAsJsonObject("detail") : new JsonObject();
-        if ("analysis_run".equals(command)) detail.addProperty("saved", outcome.saved());
+        if (entry.reportsCompletion()) detail.addProperty("saved", outcome.saved());
         if (outcome.rolledBack()) detail.addProperty("rolled_back", true);
         if (outcome.saved()) detail = savedChanges(detail);
         if (outcome.cancelled()) detail.addProperty("cancelled", true);
@@ -575,7 +434,7 @@ final class CommandDispatcher {
         if (outcome.rolledBack() && session.program() != null)
           detail.addProperty("program", session.programPath());
         if (detail.size() != 0) response.add("detail", detail);
-      } else if ("analysis_run".equals(command)) {
+      } else if (entry.reportsCompletion()) {
         // The save boundary completed, including when no write was necessary.
         response.getAsJsonObject("data").addProperty("saved", true);
       }
@@ -623,10 +482,10 @@ final class CommandDispatcher {
     return detail;
   }
 
-  private JsonObject executeCommand(String command, JsonObject args) {
+  private JsonObject executeCommand(String command, Handler handler, JsonObject args) {
     try {
       session.monitor().checkCancelled();
-      JsonObject result = dispatchCommand(command, args);
+      JsonObject result = handler.handle(args);
       if (result == null) {
         return errorResponse("Unknown command: " + command);
       }

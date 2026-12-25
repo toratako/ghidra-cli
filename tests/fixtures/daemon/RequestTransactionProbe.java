@@ -534,7 +534,8 @@ public class RequestTransactionProbe extends GhidraScript {
       real.endTransaction(pending, true);
     }
     Class<?> type = session.getClass();
-    type.getMethod("beginRequest", String.class).invoke(session, "program_export");
+    type.getMethod("beginRequest", boolean.class, String.class, String.class)
+        .invoke(session, false, "program_export", null);
     real.getListing().setComment(address, CodeUnit.PRE_COMMENT, "aborted-export-edit");
     int child = real.startTransaction("native aborted export child");
     real.endTransaction(child, false);
@@ -659,7 +660,7 @@ public class RequestTransactionProbe extends GhidraScript {
 
   private void testPreviewRollbackListenerFailure() throws Exception {
     Class<?> type = session.getClass();
-    Method begin = type.getMethod("beginRequest", String.class);
+    Method begin = type.getMethod("beginRequest", boolean.class, String.class, String.class);
     Method preview = type.getMethod("preview", String.class, Callable.class);
     Method finish = type.getMethod("finishRequest", boolean.class);
     for (boolean initial : new boolean[] {true, false}) {
@@ -695,7 +696,7 @@ public class RequestTransactionProbe extends GhidraScript {
       real.addTransactionListener(listener);
       Throwable previewFailure = null;
       try {
-        begin.invoke(session, "define_code");
+        begin.invoke(session, true, "define_code", null);
         try {
           preview.invoke(
               session,
@@ -1061,14 +1062,15 @@ public class RequestTransactionProbe extends GhidraScript {
 
   private void testPreviewLeakedChild() throws Exception {
     Class<?> type = session.getClass();
-    Method begin = type.getDeclaredMethod("beginRequest", String.class);
+    Method begin =
+        type.getDeclaredMethod("beginRequest", boolean.class, String.class, String.class);
     Method preview = type.getDeclaredMethod("preview", String.class, Callable.class);
     Method finish = type.getDeclaredMethod("finishRequest", boolean.class);
     begin.setAccessible(true);
     preview.setAccessible(true);
     finish.setAccessible(true);
     int previousSaveCalls = saveCalls;
-    begin.invoke(session, "define_code");
+    begin.invoke(session, true, "define_code", null);
     try {
       Throwable previewFailure = null;
       try {
@@ -1104,7 +1106,8 @@ public class RequestTransactionProbe extends GhidraScript {
 
   private void testPreviewAfterEdit() throws Exception {
     Class<?> type = session.getClass();
-    Method begin = type.getDeclaredMethod("beginRequest", String.class);
+    Method begin =
+        type.getDeclaredMethod("beginRequest", boolean.class, String.class, String.class);
     Method preview = type.getDeclaredMethod("preview", String.class, Callable.class);
     Method finish = type.getDeclaredMethod("finishRequest", boolean.class);
     begin.setAccessible(true);
@@ -1112,7 +1115,7 @@ public class RequestTransactionProbe extends GhidraScript {
     finish.setAccessible(true);
     boolean[] callbackRan = {false};
     boolean rejected = false;
-    begin.invoke(session, "comment_set");
+    begin.invoke(session, true, "comment_set", null);
     try {
       real.getListing().setComment(address, CodeUnit.EOL_COMMENT, "before-preview");
       try {
@@ -1145,7 +1148,8 @@ public class RequestTransactionProbe extends GhidraScript {
 
   private void testPreviewTransactionStartFailure() throws Exception {
     Class<?> type = session.getClass();
-    Method begin = type.getDeclaredMethod("beginRequest", String.class);
+    Method begin =
+        type.getDeclaredMethod("beginRequest", boolean.class, String.class, String.class);
     Method preview = type.getDeclaredMethod("preview", String.class, Callable.class);
     Method finish = type.getDeclaredMethod("finishRequest", boolean.class);
     begin.setAccessible(true);
@@ -1158,7 +1162,7 @@ public class RequestTransactionProbe extends GhidraScript {
       saveFailed(command("comment_set", comment(pending, "PRE")), "success");
       int previousSaveCalls = saveCalls;
       boolean[] callbackRan = {false};
-      begin.invoke(session, "define_code");
+      begin.invoke(session, true, "define_code", null);
       failNextTransaction = !failRestore;
       try {
         Throwable previewFailure = null;
@@ -1202,7 +1206,8 @@ public class RequestTransactionProbe extends GhidraScript {
 
   private void testCancelledDeletionRefusal() throws Exception {
     Class<?> type = session.getClass();
-    Method begin = type.getDeclaredMethod("beginRequest", String.class);
+    Method begin =
+        type.getDeclaredMethod("beginRequest", boolean.class, String.class, String.class);
     Method delete = type.getDeclaredMethod("delete", DomainFile.class);
     Method finish = type.getDeclaredMethod("finishRequest", boolean.class);
     begin.setAccessible(true);
@@ -1223,7 +1228,7 @@ public class RequestTransactionProbe extends GhidraScript {
                   }
                   return invoke(method, file, args);
                 });
-    begin.invoke(session, "program_delete");
+    begin.invoke(session, false, "program_delete", null);
     Throwable deletionFailure = null;
     try {
       delete.invoke(session, target);
@@ -1250,7 +1255,8 @@ public class RequestTransactionProbe extends GhidraScript {
 
   private void testCancelledDeletionAfterSave() throws Exception {
     Class<?> type = session.getClass();
-    Method begin = type.getDeclaredMethod("beginRequest", String.class);
+    Method begin =
+        type.getDeclaredMethod("beginRequest", boolean.class, String.class, String.class);
     Method delete = type.getDeclaredMethod("delete", DomainFile.class);
     Method finish = type.getDeclaredMethod("finishRequest", boolean.class);
     begin.setAccessible(true);
@@ -1268,7 +1274,7 @@ public class RequestTransactionProbe extends GhidraScript {
                   if (method.getName().equals("delete")) deletionAttempted[0] = true;
                   return invoke(method, file, args);
                 });
-    begin.invoke(session, "program_delete");
+    begin.invoke(session, false, "program_delete", null);
     real.getListing().setComment(address, CodeUnit.PRE_COMMENT, "saved-before-cancelled-delete");
     int previousSaveCalls = saveCalls;
     cancelAfterSave = true;
@@ -1348,7 +1354,8 @@ public class RequestTransactionProbe extends GhidraScript {
 
   private void testFailedOpenReleasesConsumer() throws Exception {
     Class<?> type = session.getClass();
-    Method begin = type.getDeclaredMethod("beginRequest", String.class);
+    Method begin =
+        type.getDeclaredMethod("beginRequest", boolean.class, String.class, String.class);
     Method open = type.getDeclaredMethod("open", DomainFile.class);
     Method finish = type.getDeclaredMethod("finishRequest", boolean.class);
     begin.setAccessible(true);
@@ -1383,7 +1390,7 @@ public class RequestTransactionProbe extends GhidraScript {
                     return result;
                   });
       try {
-        begin.invoke(session, "open_program");
+        begin.invoke(session, false, "open_program", null);
         Throwable failure = null;
         try {
           open.invoke(session, target);

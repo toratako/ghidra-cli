@@ -289,7 +289,12 @@ public class DecompilerSessionProbe extends GhidraScript {
 
     // Decompile a transient edit inside a request, then roll it back. The
     // following request must not reuse either its state or Function objects.
-    sessionCall("beginRequest", new Class<?>[] {String.class}, "test-decompiler-rollback");
+    sessionCall(
+        "beginRequest",
+        new Class<?>[] {boolean.class, String.class, String.class},
+        true,
+        "test-decompiler-rollback",
+        null);
     DecompInterface transientEngine;
     try {
       var function =

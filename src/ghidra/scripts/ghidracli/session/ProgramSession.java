@@ -181,33 +181,12 @@ public final class ProgramSession {
     return objectClass != null && Program.class.isAssignableFrom(objectClass);
   }
 
-  /** Resolve a job's target before opening its request transaction. */
-  public void beginRequest(String command, String requestedProgram) throws Exception {
-    prepareRequest();
-    try {
-      monitor().checkCancelled();
-      if (requestedProgram != null) open(findProgram(requestedProgram), monitor(), false);
-      monitor().checkCancelled();
-      beginCommandTransaction(command);
-    } catch (Exception | Error failure) {
-      requestActive = false;
-      atomicRequest = false;
-      throw failure;
-    }
-  }
-
-  public void beginRequest(String command) {
-    prepareRequest();
-    try {
-      beginCommandTransaction(command);
-    } catch (RuntimeException | Error failure) {
-      requestActive = false;
-      atomicRequest = false;
-      throw failure;
-    }
-  }
-
-  private void prepareRequest() {
+  /**
+   * Resolve a job's target before opening its request transaction. An atomic request rolls back as
+   * a whole on failure; a non-atomic one keeps and saves what its effects already changed.
+   */
+  public void beginRequest(boolean atomic, String command, String requestedProgram)
+      throws Exception {
     if (requestActive) throw transactionFailure("A program request is already active");
     saveFailure = null;
     requestFailure = null;
@@ -216,36 +195,26 @@ public final class ProgramSession {
     // exists. Its durable effects still belong to this request's receipt.
     atomicRequest = false;
     requestActive = true;
+    try {
+      monitor().checkCancelled();
+      if (requestedProgram != null) open(findProgram(requestedProgram), monitor(), false);
+      monitor().checkCancelled();
+      if (atomic && program() != null && program().getCurrentTransactionInfo() != null) {
+        throw transactionFailure(
+            "Cannot start an atomic command while another transaction is active. "
+                + "Close the transaction through its owning script, then retry; it has not been ended or modified.");
+      }
+      atomicRequest = atomic;
+      startRequestTransaction("ghidra-cli: " + command);
+    } catch (Exception | Error failure) {
+      requestActive = false;
+      atomicRequest = false;
+      throw failure;
+    }
   }
 
   public List<String> savedPrograms() {
     return List.copyOf(requestSavedPrograms);
-  }
-
-  private void beginCommandTransaction(String command) {
-    // Atomic by default, including future ordinary commands. These explicit
-    // exceptions have analysis, arbitrary-script, project or filesystem effects.
-    boolean atomic =
-        switch (command == null ? "" : command) {
-          case "analysis_run",
-              "script_run",
-              "import",
-              "program_export",
-              "type_export_gdt",
-              "open_program",
-              "program_close",
-              "program_save",
-              "program_delete" ->
-              false;
-          default -> true;
-        };
-    if (atomic && program() != null && program().getCurrentTransactionInfo() != null) {
-      throw transactionFailure(
-          "Cannot start an atomic command while another transaction is active. "
-              + "Close the transaction through its owning script, then retry; it has not been ended or modified.");
-    }
-    atomicRequest = atomic;
-    startRequestTransaction("ghidra-cli: " + command);
   }
 
   private void startRequestTransaction(String description) {

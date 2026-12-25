@@ -32,6 +32,31 @@ fn test_program_selection_distinguishes_same_paths_in_different_projects() {
     );
 }
 
+#[test]
+#[serial]
+fn every_command_keeps_its_request_boundary() {
+    require_ghidra!();
+    ensure_test_project(test_project(), TEST_PROGRAM);
+    let harness = start_daemon();
+    let result = harness
+        .client()
+        .unwrap()
+        .script_run_source(
+            include_str!("../fixtures/daemon/CheckRequestBoundaries.java"),
+            &[],
+            &[],
+            false,
+        )
+        .unwrap();
+    assert!(
+        result["stdout"]
+            .as_str()
+            .unwrap()
+            .contains("request-boundaries-ok"),
+        "{result}"
+    );
+}
+
 fn run_transaction_probe(mode: &str) {
     require_ghidra!();
     ensure_test_project(test_project(), TEST_PROGRAM);
