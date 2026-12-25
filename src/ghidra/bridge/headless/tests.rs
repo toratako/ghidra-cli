@@ -11,6 +11,14 @@ fn installation(path: PathBuf, kind: InstallationKind) -> Installation {
     }
 }
 
+#[cfg(unix)]
+fn wrapper(install: &Installation, jdk: JdkInfo) -> Launch {
+    Launch::Wrapper {
+        launcher: install.launcher().unwrap(),
+        jdk: Some(jdk),
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn launch_rejects_unrepresentable_project_parent_before_java_selection() {
@@ -52,8 +60,11 @@ fn jar_launch_uses_selected_java_and_heap_limits() {
         major: 21,
         source: "test".into(),
     };
-    let command =
-        command_with_jdk(&install, Some(&jdk), Some("4G".into()), Some("1G".into())).unwrap();
+    let launch = Launch::Jar {
+        jar: install.path.clone(),
+        jdk: jdk.clone(),
+    };
+    let command = command_for(&launch, Some("4G".into()), Some("1G".into())).unwrap();
     assert_eq!(
         command.get_program(),
         jdk.home
@@ -65,29 +76,28 @@ fn jar_launch_uses_selected_java_and_heap_limits() {
     assert!(command
         .get_envs()
         .any(|(key, value)| key == "JAVA_HOME" && value == Some(jdk.home.as_os_str())));
-    assert!(command_with_jdk(&install, None, None, None).is_err());
     for (specific, general, expected) in [
         (Some(""), Some("768M"), "-Xmx768M"),
         (None, Some(""), "-Xmx2G"),
     ] {
-        let cmd = command_with_jdk(
-            &install,
-            Some(&jdk),
-            specific.map(Into::into),
-            general.map(Into::into),
-        )
-        .unwrap();
+        let cmd = command_for(&launch, specific.map(Into::into), general.map(Into::into)).unwrap();
         assert_eq!(cmd.get_args().next().unwrap(), expected);
     }
 }
 
 #[test]
-fn directory_launch_keeps_the_official_wrapper_and_its_java_fallback() {
-    let install = installation(
+fn only_the_official_wrapper_may_launch_without_a_selected_jdk() {
+    let mut jar = installation(PathBuf::from("standalone.jar"), InstallationKind::Jar);
+    jar.min_java = u32::MAX;
+    assert!(resolve_launch(&jar, None).is_err());
+
+    let mut install = installation(
         PathBuf::from("distribution root"),
         InstallationKind::Directory,
     );
-    let command = command_with_jdk(&install, None, None, None).unwrap();
+    install.min_java = u32::MAX;
+    let launch = resolve_launch(&install, None).unwrap();
+    let command = command_for(&launch, None, None).unwrap();
     assert_eq!(command.get_program(), install.launcher().unwrap());
     assert_eq!(command.get_args().count(), 0);
     assert!(!command.get_envs().any(|(name, _)| name == "JAVA_HOME"));
@@ -126,7 +136,7 @@ fn directory_launch_bootstraps_with_the_selected_jdk_before_path_java() {
     }
 
     let inherited = std::env::var_os("PATH");
-    let mut command = command_with_jdk(&install, Some(&jdk), None, None).unwrap();
+    let mut command = command_for(&wrapper(&install, jdk.clone()), None, None).unwrap();
     let path = command
         .get_envs()
         .find_map(|(key, value)| (key == "PATH").then_some(value.unwrap()))
@@ -171,7 +181,7 @@ fn directory_launch_keeps_colon_java_home_and_inherits_path() {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    let mut command = command_with_jdk(&install, Some(&jdk), None, None).unwrap();
+    let mut command = command_for(&wrapper(&install, jdk.clone()), None, None).unwrap();
     assert!(command.get_envs().all(|(key, _)| key != "PATH"));
     let output = command.output().unwrap();
     assert!(output.status.success(), "{output:?}");
@@ -186,7 +196,7 @@ fn directory_launch_rejects_an_invalid_explicit_jdk() {
         InstallationKind::Directory,
     );
     let missing = root.path().join(r"missing\jdk");
-    let error = resolve_launch_jdk(&install, Some(missing.clone())).unwrap_err();
+    let error = resolve_launch(&install, Some(missing.clone())).unwrap_err();
     assert!(
         error.to_string().contains(&missing.display().to_string()),
         "{error}"

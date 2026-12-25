@@ -22,7 +22,7 @@ mod import;
 mod sources;
 mod startup;
 pub use headless::compile_check;
-pub(crate) use headless::resolve_launch_jdk;
+pub(crate) use headless::resolve_launch;
 pub use import::{import_oneshot, LoaderDiagnostics, OneShotImportOptions, OneShotImportReceipt};
 
 /// Which program, if any, the bridge opens before reporting readiness.

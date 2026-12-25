@@ -110,7 +110,7 @@ fn bridge_restart(
     output: Output,
 ) -> anyhow::Result<Value> {
     let installation = config.get_ghidra_installation()?;
-    bridge::resolve_launch_jdk(&installation, config.get_java_home())?;
+    bridge::resolve_launch(&installation, config.get_java_home())?;
     config.get_launch_timeout()?;
 
     output.progress("Stopping bridge...");

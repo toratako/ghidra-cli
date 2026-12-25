@@ -12,9 +12,20 @@ use tracing::{info, warn};
 #[cfg(any(windows, test))]
 mod windows_jar;
 
+/// How an installation is launched, with exactly the Java each way can use.
+#[derive(Debug)]
+pub(crate) enum Launch {
+    /// The distribution's analyzeHeadless. Without a selected JDK it retains
+    /// Ghidra's own Java discovery.
+    Wrapper {
+        launcher: PathBuf,
+        jdk: Option<JdkInfo>,
+    },
+    /// A standalone JAR has no LaunchSupport wrapper and needs a resolved full JDK.
+    Jar { jar: PathBuf, jdk: JdkInfo },
+}
+
 /// Both persistent and one-shot workflows use the selected installation.
-/// Directory launches retain Ghidra's own Java discovery when no JDK was selected;
-/// a standalone JAR has no LaunchSupport wrapper and needs a resolved full JDK.
 pub(super) fn headless_command(
     installation: &Installation,
     arguments: &[OsString],
@@ -28,22 +39,21 @@ pub(super) fn headless_command(
         Some(home) => Some(home.to_owned()),
         None => crate::config::Config::load()?.get_java_home(),
     };
-    let jdk = resolve_launch_jdk(installation, explicit_java)?;
-    let mut command = command_with_jdk(
-        installation,
-        jdk.as_ref(),
+    let launch = resolve_launch(installation, explicit_java)?;
+    let mut command = command_for(
+        &launch,
         std::env::var_os("GHIDRA_HEADLESS_MAXMEM"),
         std::env::var_os("GHIDRA_MAXMEM"),
     )?;
-    match installation.kind {
-        InstallationKind::Directory => {
+    match &launch {
+        Launch::Wrapper { .. } => {
             command.args(arguments);
         }
-        InstallationKind::Jar => {
+        Launch::Jar { jar, .. } => {
             #[cfg(windows)]
-            windows_jar::configure(&mut command, &installation.path, arguments)?;
+            windows_jar::configure(&mut command, jar, arguments)?;
             #[cfg(not(windows))]
-            command.arg("-jar").arg(&installation.path).args(arguments);
+            command.arg("-jar").arg(jar).args(arguments);
         }
     }
     Ok(command)
@@ -58,50 +68,76 @@ fn validate_launch_value(value: &OsStr, subject: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn resolve_launch_jdk(
+pub(crate) fn resolve_launch(
     installation: &Installation,
     explicit_java: Option<PathBuf>,
-) -> Result<Option<JdkInfo>> {
+) -> Result<Launch> {
     java::validate_command_locale().map_err(anyhow::Error::msg)?;
     let allow_wrapper_fallback = explicit_java.is_none();
-    let jdk = match java::resolve_for_ghidra(installation, explicit_java) {
-        Ok(jdk) => {
-            info!(
-                "Using JDK {} at {} ({})",
-                jdk.major,
-                jdk.home.display(),
-                jdk.source
-            );
-            Some(jdk)
-        }
-        Err(e) if installation.kind == InstallationKind::Directory && allow_wrapper_fallback => {
-            warn!(
-                "No suitable JDK auto-selected; letting Ghidra choose. {}",
-                e
-            );
-            None
-        }
-        Err(e) => anyhow::bail!(e),
-    };
-    Ok(jdk)
+    let jdk = java::resolve_for_ghidra(installation, explicit_java).inspect(|jdk| {
+        info!(
+            "Using JDK {} at {} ({})",
+            jdk.major,
+            jdk.home.display(),
+            jdk.source
+        );
+    });
+    Ok(match installation.launcher() {
+        Some(launcher) => Launch::Wrapper {
+            launcher,
+            jdk: match jdk {
+                Ok(jdk) => Some(jdk),
+                Err(e) if allow_wrapper_fallback => {
+                    warn!(
+                        "No suitable JDK auto-selected; letting Ghidra choose. {}",
+                        e
+                    );
+                    None
+                }
+                Err(e) => anyhow::bail!(e),
+            },
+        },
+        None => Launch::Jar {
+            jar: installation.path.clone(),
+            jdk: jdk.map_err(anyhow::Error::msg)?,
+        },
+    })
 }
 
-fn command_with_jdk(
-    installation: &Installation,
-    jdk: Option<&JdkInfo>,
+/// The program and JVM setup, before the headless arguments.
+fn command_for(
+    launch: &Launch,
     headless_maxmem: Option<OsString>,
     maxmem: Option<OsString>,
 ) -> Result<Command> {
+    let jdk = match launch {
+        Launch::Wrapper { jdk, .. } => jdk.as_ref(),
+        Launch::Jar { jdk, .. } => Some(jdk),
+    };
     if let Some(jdk) = jdk {
         validate_launch_value(jdk.home.as_os_str(), "Java home")?;
     }
-    let mut cmd = match installation.kind {
-        InstallationKind::Directory => {
-            java::command(installation.launcher().expect("directory launcher"))
+    let mut cmd = match launch {
+        Launch::Wrapper { launcher, jdk } => {
+            let mut command = java::command(launcher);
+            if let Some(jdk) = jdk {
+                // The official wrapper runs PATH's java to bootstrap LaunchSupport
+                // before consulting JAVA_HOME. Use the validated JDK for that step
+                // too, even when PATH contains an older or broken Java executable.
+                let mut paths = vec![jdk.home.join("bin")];
+                if let Some(inherited) = std::env::var_os("PATH") {
+                    paths.extend(std::env::split_paths(&inherited));
+                }
+                // A Unix JDK home can contain ':', which PATH cannot represent.
+                // Leave PATH inherited in that case; LaunchSupport still selects
+                // the runtime through the full JAVA_HOME path.
+                if let Ok(path) = std::env::join_paths(paths) {
+                    command.env("PATH", path);
+                }
+            }
+            command
         }
-        InstallationKind::Jar => {
-            let jdk = jdk
-                .ok_or_else(|| anyhow::anyhow!("A full JDK is required to launch a Ghidra JAR"))?;
+        Launch::Jar { jdk, .. } => {
             let java = jdk
                 .home
                 .join("bin")
@@ -136,21 +172,6 @@ fn command_with_jdk(
     };
     if let Some(jdk) = jdk {
         cmd.env("JAVA_HOME", &jdk.home);
-        if installation.kind == InstallationKind::Directory {
-            // The official wrapper runs PATH's java to bootstrap LaunchSupport
-            // before consulting JAVA_HOME. Use the validated JDK for that step
-            // too, even when PATH contains an older or broken Java executable.
-            let mut paths = vec![jdk.home.join("bin")];
-            if let Some(inherited) = std::env::var_os("PATH") {
-                paths.extend(std::env::split_paths(&inherited));
-            }
-            // A Unix JDK home can contain ':', which PATH cannot represent.
-            // Leave PATH inherited in that case; LaunchSupport still selects
-            // the runtime through the full JAVA_HOME path.
-            if let Ok(path) = std::env::join_paths(paths) {
-                cmd.env("PATH", path);
-            }
-        }
     }
     Ok(cmd)
 }
